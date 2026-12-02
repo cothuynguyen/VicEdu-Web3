@@ -12,6 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/tieng-anh-va-ky-nang-song`, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${SITE_URL}/danh-cho-phu-huynh`, changeFrequency: 'monthly', priority: 0.7 },
     { url: `${SITE_URL}/bai-viet`, changeFrequency: 'daily', priority: 0.8 },
+    { url: `${SITE_URL}/vong-quay-may-man`, changeFrequency: 'monthly', priority: 0.6 },
   ];
 
   const supabase = createClient(
