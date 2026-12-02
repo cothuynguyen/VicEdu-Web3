@@ -412,7 +412,7 @@ export default function LuckyWheel() {
         </div>
       </header>
 
-      <div className={`${styles.stage} ${hidePanel ? styles.noPanel : ''}`}>
+      <div className={`${styles.stage} ${hidePanel ? styles.noPanel : ''} ${hidePanel && !music ? styles.noSide : ''}`}>
         <section className={styles.wheelArea}>
           <h1 className={styles.title}>{settings.title}</h1>
           <div ref={boxRef} className={styles.wheelBox}>
@@ -440,7 +440,9 @@ export default function LuckyWheel() {
           <p className={styles.hint}>Bấm vào vòng quay hoặc nhấn Ctrl + Enter</p>
         </section>
 
-        <aside className={styles.panel}>
+        {/* Khung nhạc nằm cùng cột với danh sách. Ẩn danh sách chỉ giấu phần .panel, nên nhạc không bị phát lại từ đầu. */}
+        <aside className={styles.side}>
+         <div className={styles.panel}>
           <div className={styles.tabs}>
             <button type="button" className={tab === 'list' ? styles.active : ''} onClick={() => setTab('list')}>
               Danh sách <b>{entries.length}</b>
@@ -486,20 +488,24 @@ export default function LuckyWheel() {
               </ol>
             </>
           )}
+         </div>
+
+          {music && (
+            <div className={styles.musicCard}>
+              <div className={styles.musicLabel}>🎵 Nhạc quay số</div>
+              <iframe
+                className={styles.player}
+                src={MUSIC_SRC}
+                title="Nhạc quay số"
+                allow="autoplay; encrypted-media"
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            </div>
+          )}
         </aside>
       </div>
 
       <canvas ref={confettiRef} className={styles.confetti} aria-hidden="true" />
-
-      {music && (
-        <iframe
-          className={styles.player}
-          src={MUSIC_SRC}
-          title="Nhạc quay số"
-          allow="autoplay; encrypted-media"
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      )}
 
       {winner && (
         <div className={styles.overlay}>

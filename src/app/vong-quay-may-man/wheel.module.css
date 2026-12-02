@@ -66,8 +66,16 @@
   padding: 16px;
 }
 
-.noPanel { grid-template-columns: minmax(0, 1fr); }
 .noPanel .panel { display: none; }
+.noSide { grid-template-columns: minmax(0, 1fr); }
+.noSide .side { display: none; }
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
 
 .wheelArea {
   display: flex;
@@ -160,20 +168,36 @@
 
 .music input { width: 18px; height: 18px; }
 
-/* Trình phát phải nhìn thấy được (quy định của YouTube), đặt gọn ở góc dưới trái. */
+/* Trình phát phải nhìn thấy được, tối thiểu 200x200 (quy định của YouTube). */
+.musicCard {
+  flex: none;
+  margin-top: auto;
+  padding: 8px 10px 10px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+}
+
+.musicLabel {
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+
 .player {
-  position: fixed;
-  left: 12px;
-  bottom: 12px;
-  z-index: 1100;
-  width: 200px;
+  display: block;
+  width: 100%;
+  min-width: 200px;
   height: 200px;
   border: none;
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg);
+  border-radius: 10px;
+  background: #000;
 }
 
 .panel {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
