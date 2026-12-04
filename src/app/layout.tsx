@@ -71,12 +71,12 @@ export default function RootLayout({
                   <li><Link href="#">Trại hè Quốc tế</Link></li>
                 </ul>
               </div>
-              <div className="hide-on-mobile">
+              <div>
                 <h3 className="footer-title">Liên kết</h3>
                 <ul className="footer-links">
-                  <li><Link href="#">Về chúng tôi</Link></li>
-                  <li><Link href="/danh-cho-phu-huynh">Dành cho Phụ huynh</Link></li>
                   <li><Link href="/bai-viet">Tin tức & Sự kiện</Link></li>
+                  <li><Link href="/danh-cho-phu-huynh">Dành cho Phụ huynh</Link></li>
+                  <li><Link href="/may-nhac-chu">Máy nhắc chữ</Link></li>
                   <li><Link href="/vong-quay-may-man">Vòng quay may mắn</Link></li>
                 </ul>
               </div>

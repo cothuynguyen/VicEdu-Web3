@@ -26,12 +26,12 @@ export const LINE_HEIGHT = 1.35;
 
 export const PRESET_INFO: Record<PresetId, { name: string; desc: string; lensHint: string }> = {
   'dung-may': {
-    name: 'Có người dựng máy',
+    name: 'Dựng máy sau màn hình',
     desc: 'Điện thoại trên chân máy, sau laptop. Chữ sát mép trên màn hình.',
     lensHint: '▲ Ống kính ở sát mép trên màn hình, thẳng giữa cột chữ',
   },
   'tu-lam': {
-    name: 'Cô tự làm',
+    name: 'Dựng máy trước màn hình',
     desc: 'Điện thoại dựng trước màn hình laptop. Chữ ngay trên đỉnh điện thoại.',
     lensHint: '▼ Đỉnh điện thoại (ống kính) đặt ngay dưới vạch này',
   },

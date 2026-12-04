@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Teleprompter from './Teleprompter';
 
-// Công cụ nội bộ: ai có link đều mở được, nhưng không cho Google lập chỉ mục.
+// Ai cũng mở được (có link ở chân trang), nhưng không cho Google lập chỉ mục.
 export const metadata: Metadata = {
   title: 'Máy nhắc chữ | VicEdu',
   description: 'Dán lời đọc và quay video với chữ chạy ngay dưới ống kính.',
