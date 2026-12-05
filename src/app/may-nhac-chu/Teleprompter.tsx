@@ -15,8 +15,11 @@ import {
   actionForKey,
   assignKey,
   countWords,
+  formatClock,
+  formatDuration,
   keyName,
   parseSettings,
+  readingMs,
   splitChunks,
 } from './prompter-core';
 import styles from './prompter.module.css';
@@ -90,7 +93,7 @@ function Setup({
 }) {
   const words = countWords(script);
   const wpm = settings.presets[settings.preset].wpm;
-  const seconds = Math.round((words / wpm) * 60);
+  const seconds = Math.round(readingMs(words, wpm) / 1000);
   const [capturing, setCapturing] = useState<Action | null>(null);
   const { keys } = settings;
 
@@ -241,6 +244,8 @@ function Stage({
   const textRef = useRef<HTMLDivElement>(null);
   const progress = useRef(0); // 0 → 1, giữ nguyên vị trí khi đổi cỡ chữ
   const lastPress = useRef(0);
+  const elapsed = useRef(0); // ms đã đọc, không tính đếm ngược và lúc dừng
+  const [clock, setClock] = useState({ ms: 0, progress: 0 }); // bản chụp để hiển thị
 
   const lineHeight = view.fontSize * LINE_HEIGHT;
 
@@ -270,6 +275,8 @@ function Stage({
   }, [paint]);
 
   const begin = useCallback(() => {
+    elapsed.current = 0;
+    setClock({ ms: 0, progress: 0 });
     if (settings.countdown > 0) {
       setCount(settings.countdown);
       setStatus('countdown');
@@ -332,7 +339,7 @@ function Stage({
   // Tự cuộn: cả bài trôi hết đúng bằng thời gian đọc ước tính.
   useEffect(() => {
     if (status !== 'playing' || mode !== 'cuon') return;
-    const duration = (Math.max(1, words) / view.wpm) * 60_000;
+    const duration = readingMs(Math.max(1, words), view.wpm);
     let last = performance.now();
     let frame = 0;
     const tick = (now: number) => {
@@ -345,6 +352,23 @@ function Stage({
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [status, mode, words, view.wpm, paint]);
+
+  // Đồng hồ đọc.
+  useEffect(() => {
+    if (status !== 'playing') return;
+    let last = performance.now();
+    const add = () => {
+      const now = performance.now();
+      elapsed.current += now - last;
+      last = now;
+      setClock({ ms: elapsed.current, progress: progress.current });
+    };
+    const t = setInterval(add, 200);
+    return () => {
+      clearInterval(t);
+      add();
+    };
+  }, [status]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -391,8 +415,23 @@ function Stage({
   const hint =
     status === 'idle' ? 'Bấm bút, phím cách hoặc chạm để bắt đầu'
     : status === 'paused' ? 'Đang dừng'
-    : status === 'done' ? 'Hết bài · bấm để về đầu'
+    : status === 'done' ? (mode === 'cau' ? `Bạn đọc hết ${formatClock(Math.round(clock.ms / 1000))} · bấm để về đầu` : 'Hết bài · bấm để về đầu')
     : '';
+
+  const duration = readingMs(words, view.wpm);
+  const started = status === 'playing' || status === 'paused';
+  const passed = formatClock(Math.floor(clock.ms / 1000));
+  // Tự cuộn: tổng = đã đọc + phần còn lại ở tốc độ hiện tại (đổi tốc độ giữa chừng vẫn đúng).
+  const timeText =
+    mode === 'cau' ? (started ? passed : '')
+    : started ? `${passed} / ${formatClock(Math.round((clock.ms + (1 - clock.progress) * duration) / 1000))}`
+    : status === 'done' ? formatClock(Math.round(clock.ms / 1000))
+    : `dự kiến ${formatClock(Math.round(duration / 1000))}`;
+  const statusText = [
+    hint,
+    mode === 'cau' ? `${Math.min(index + 1, chunks.length)}/${chunks.length}` : `${view.wpm} từ/phút`,
+    timeText,
+  ].filter(Boolean).join(' · ');
 
   const column: React.CSSProperties = {
     top: `${view.offsetY}vh`,
@@ -432,11 +471,7 @@ function Stage({
 
       {status === 'countdown' && <div className={styles.countdown}>{count}</div>}
 
-      <div className={styles.status}>
-        {hint}
-        {mode === 'cau' && <span> · {Math.min(index + 1, chunks.length)}/{chunks.length}</span>}
-        {mode === 'cuon' && <span> · {view.wpm} từ/phút</span>}
-      </div>
+      <div className={styles.status}>{statusText}</div>
 
       <div className={styles.toolbar} onClick={stop}>
         <button type="button" onClick={() => run('back')}>{mode === 'cuon' ? 'Về đầu' : 'Lùi'}</button>
@@ -460,7 +495,13 @@ function Stage({
           {(Object.keys(LIMITS) as (keyof PresetSettings)[])
             .filter((k) => mode === 'cuon' || (k !== 'lines' && k !== 'wpm' && k !== 'guideRow'))
             .map((k) => (
-              <Slider key={k} {...LIMITS[k]} value={view[k]} onChange={(v) => changeView(k, v)} />
+              <Slider
+                key={k}
+                {...LIMITS[k]}
+                value={view[k]}
+                note={k === 'wpm' ? `Đọc hết khoảng ${formatDuration(Math.round(duration / 1000))}` : undefined}
+                onChange={(v) => changeView(k, v)}
+              />
             ))}
           {mode === 'cau' && (
             <Slider
@@ -495,6 +536,7 @@ function Slider({
   max,
   step,
   value,
+  note,
   onChange,
 }: {
   label: string;
@@ -502,12 +544,14 @@ function Slider({
   max: number;
   step: number;
   value: number;
+  note?: string;
   onChange: (v: number) => void;
 }) {
   return (
     <label className={styles.slider}>
       <span>{label}<b>{value}</b></span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      {note && <small className={styles.sliderNote}>{note}</small>}
     </label>
   );
 }

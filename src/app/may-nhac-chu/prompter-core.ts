@@ -150,6 +150,22 @@ export function countWords(text: string) {
   return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
+// Thời gian cả bài khi tự cuộn đều ở một tốc độ.
+export const readingMs = (words: number, wpm: number) => (words / wpm) * 60_000;
+
+// 24 → "0:24"
+export function formatClock(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+// 84 → "1 phút 24 giây"
+export function formatDuration(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (!m) return `${s} giây`;
+  return s ? `${m} phút ${s} giây` : `${m} phút`;
+}
+
 // Chia lời thành từng cụm ngắn: theo dòng, theo câu, rồi theo dấu phẩy nếu câu còn dài.
 export function splitChunks(text: string, maxWords: number): string[] {
   const words = (s: string) => s.split(/\s+/).filter(Boolean);

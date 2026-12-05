@@ -355,6 +355,12 @@
   width: 100%;
 }
 
+.sliderNote {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--secondary-light);
+}
+
 @media (max-width: 600px) {
   .choices {
     grid-template-columns: 1fr;
