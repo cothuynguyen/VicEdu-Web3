@@ -10,7 +10,7 @@ export type PresetSettings = {
   offsetX: number; // lệch ngang, % bề rộng màn hình
   offsetY: number; // khoảng cách từ mép trên, % chiều cao màn hình
   lines: number; // số dòng hiện ra khi tự cuộn
-  wpm: number; // tiếng / phút
+  wpm: number; // từ / phút
   guideRow: number; // vạch đọc nằm ở dòng thứ mấy (tự cuộn)
 };
 
@@ -62,7 +62,7 @@ export const LIMITS: Record<keyof PresetSettings, { min: number; max: number; st
   offsetX: { min: -35, max: 35, step: 1, label: 'Dịch trái / phải' },
   offsetY: { min: 0, max: 70, step: 1, label: 'Dịch lên / xuống' },
   lines: { min: 2, max: 10, step: 1, label: 'Số dòng hiện' },
-  wpm: { min: 60, max: 260, step: 5, label: 'Tốc độ (tiếng/phút)' },
+  wpm: { min: 60, max: 260, step: 5, label: 'Tốc độ (từ/phút)' },
   guideRow: { min: 1, max: 6, step: 1, label: 'Vạch đọc ở dòng thứ' },
 };
 

@@ -120,7 +120,7 @@ function Setup({
           rows={8}
         />
         <div className={styles.meta}>
-          <span>{words} tiếng · đọc khoảng {seconds} giây ở tốc độ {wpm} tiếng/phút</span>
+          <span>{words} từ · đọc khoảng {seconds} giây ở tốc độ {wpm} từ/phút</span>
           {script && <button type="button" className={styles.link} onClick={() => setScript('')}>Xóa lời</button>}
         </div>
 
@@ -435,7 +435,7 @@ function Stage({
       <div className={styles.status}>
         {hint}
         {mode === 'cau' && <span> · {Math.min(index + 1, chunks.length)}/{chunks.length}</span>}
-        {mode === 'cuon' && <span> · {view.wpm} tiếng/phút</span>}
+        {mode === 'cuon' && <span> · {view.wpm} từ/phút</span>}
       </div>
 
       <div className={styles.toolbar} onClick={stop}>
@@ -464,7 +464,7 @@ function Stage({
             ))}
           {mode === 'cau' && (
             <Slider
-              label="Số tiếng tối đa mỗi câu"
+              label="Số từ tối đa mỗi câu"
               min={4}
               max={20}
               step={1}
