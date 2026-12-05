@@ -11,6 +11,7 @@ export type PresetSettings = {
   offsetY: number; // khoảng cách từ mép trên, % chiều cao màn hình
   lines: number; // số dòng hiện ra khi tự cuộn
   wpm: number; // tiếng / phút
+  guideRow: number; // vạch đọc nằm ở dòng thứ mấy (tự cuộn)
 };
 
 export type Settings = {
@@ -18,6 +19,8 @@ export type Settings = {
   mode: Mode;
   countdown: number;
   wordsPerChunk: number;
+  guideArrows: boolean;
+  guideLine: boolean;
   presets: Record<PresetId, PresetSettings>;
   keys: Record<Action, string[]>;
 };
@@ -60,15 +63,18 @@ export const LIMITS: Record<keyof PresetSettings, { min: number; max: number; st
   offsetY: { min: 0, max: 70, step: 1, label: 'Dịch lên / xuống' },
   lines: { min: 2, max: 10, step: 1, label: 'Số dòng hiện' },
   wpm: { min: 60, max: 260, step: 5, label: 'Tốc độ (tiếng/phút)' },
+  guideRow: { min: 1, max: 6, step: 1, label: 'Vạch đọc ở dòng thứ' },
 };
 
 export function defaultSettings(smallScreen: boolean): Settings {
-  const base = { fontSize: smallScreen ? 34 : 60, width: 11, offsetX: 0, wpm: 150 };
+  const base = { fontSize: smallScreen ? 34 : 60, width: 11, offsetX: 0, wpm: 150, guideRow: 2 };
   return {
     preset: 'dung-may',
     mode: 'cuon',
     countdown: 3,
     wordsPerChunk: 10,
+    guideArrows: true,
+    guideLine: true,
     presets: {
       'dung-may': { ...base, offsetY: 0, lines: 5 },
       'tu-lam': { ...base, offsetY: 6, lines: 3 },
@@ -104,6 +110,8 @@ export function parseSettings(raw: string | null, smallScreen: boolean): Setting
       mode: s.mode === 'cau' ? 'cau' : 'cuon',
       countdown: clamp(s.countdown, 0, 10, base.countdown),
       wordsPerChunk: clamp(s.wordsPerChunk, 4, 20, base.wordsPerChunk),
+      guideArrows: s.guideArrows !== false,
+      guideLine: s.guideLine !== false,
       presets: {
         'dung-may': mergePreset(s.presets?.['dung-may'], base.presets['dung-may']),
         'tu-lam': mergePreset(s.presets?.['tu-lam'], base.presets['tu-lam']),

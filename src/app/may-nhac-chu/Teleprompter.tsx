@@ -143,6 +143,13 @@ function Setup({
         <p className={styles.label}>Kiểu chữ chạy</p>
         <ModeSwitch mode={settings.mode} onChange={(mode) => update({ mode })} />
 
+        {settings.mode === 'cuon' && (
+          <>
+            <p className={styles.label}>Vạch đọc</p>
+            <GuideToggles settings={settings} onChange={update} />
+          </>
+        )}
+
         <button type="button" className={styles.start} disabled={!words} onClick={onStart}>
           Bắt đầu đọc
         </button>
@@ -186,6 +193,30 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => voi
   );
 }
 
+function GuideToggles({ settings, onChange }: { settings: Settings; onChange: (patch: Partial<Settings>) => void }) {
+  const items = [
+    ['guideArrows', 'Mũi tên hai bên'],
+    ['guideLine', 'Đường kẻ dưới dòng'],
+  ] as const;
+  return (
+    <div className={styles.segment}>
+      {items.map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={settings[key]}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onChange({ [key]: !settings[key] });
+          }}
+        >
+          {label}: {settings[key] ? 'Bật' : 'Tắt'}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Stage({
   script,
   settings,
@@ -213,12 +244,16 @@ function Stage({
 
   const lineHeight = view.fontSize * LINE_HEIGHT;
 
+  const hasGuide = mode === 'cuon' && (settings.guideArrows || settings.guideLine);
+  const guideRow = Math.min(view.guideRow, view.lines);
+
   const paint = useCallback(() => {
     const el = textRef.current;
     if (!el) return;
-    const anchor = lineHeight * 0.3;
+    // Có vạch đọc: bài bắt đầu ngay tại dòng có vạch. Không có: sát mép trên.
+    const anchor = hasGuide ? (guideRow - 1) * lineHeight : lineHeight * 0.3;
     el.style.transform = mode === 'cuon' ? `translateY(${anchor - progress.current * el.offsetHeight}px)` : 'none';
-  }, [mode, lineHeight]);
+  }, [mode, lineHeight, hasGuide, guideRow]);
 
   useLayoutEffect(paint);
 
@@ -362,7 +397,8 @@ function Stage({
   const column: React.CSSProperties = {
     top: `${view.offsetY}vh`,
     left: `calc(50% + ${view.offsetX}vw)`,
-    width: `min(${view.width}em, 96vw)`,
+    // Chừa chỗ cho mũi tên trên màn hình nhỏ.
+    width: `min(${view.width}em, ${hasGuide && settings.guideArrows ? 'calc(100vw - 1.8em)' : '96vw'})`,
     fontSize: view.fontSize,
     lineHeight: LINE_HEIGHT,
   };
@@ -380,6 +416,17 @@ function Stage({
             {mode === 'cuon' ? script.trim() : chunks[Math.min(index, chunks.length - 1)]}
           </div>
         </div>
+        {hasGuide && (
+          <div className={styles.guide} style={{ top: (guideRow - 1) * lineHeight, height: lineHeight }}>
+            {settings.guideArrows && (
+              <>
+                <span className={styles.arrowLeft} />
+                <span className={styles.arrowRight} />
+              </>
+            )}
+            {settings.guideLine && <span className={styles.underline} />}
+          </div>
+        )}
         {adjusting && <div className={styles.lens}>{PRESET_INFO[preset].lensHint}</div>}
       </div>
 
@@ -407,8 +454,11 @@ function Stage({
               setSettings((s) => (s ? { ...s, mode: m } : s));
             }}
           />
+          {mode === 'cuon' && (
+            <GuideToggles settings={settings} onChange={(patch) => setSettings((s) => (s ? { ...s, ...patch } : s))} />
+          )}
           {(Object.keys(LIMITS) as (keyof PresetSettings)[])
-            .filter((k) => mode === 'cuon' || (k !== 'lines' && k !== 'wpm'))
+            .filter((k) => mode === 'cuon' || (k !== 'lines' && k !== 'wpm' && k !== 'guideRow'))
             .map((k) => (
               <Slider key={k} {...LIMITS[k]} value={view[k]} onChange={(v) => changeView(k, v)} />
             ))}

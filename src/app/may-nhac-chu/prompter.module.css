@@ -221,6 +221,44 @@
   will-change: transform;
 }
 
+.guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.arrowLeft,
+.arrowRight {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border-top: 0.28em solid transparent;
+  border-bottom: 0.28em solid transparent;
+}
+
+.arrowLeft {
+  right: 100%;
+  margin-right: 0.15em;
+  border-left: 0.45em solid var(--secondary);
+}
+
+.arrowRight {
+  left: 100%;
+  margin-left: 0.15em;
+  border-right: 0.45em solid var(--secondary);
+}
+
+.underline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--secondary);
+  opacity: 0.7;
+}
+
 .lens {
   position: absolute;
   top: 100%;
