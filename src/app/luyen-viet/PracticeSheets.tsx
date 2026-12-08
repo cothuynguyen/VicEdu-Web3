@@ -38,6 +38,7 @@ export default function PracticeSheets() {
   const [notebook, setNotebook] = useState<'4' | '5'>('4');
   const [size, setSize] = useState<Size>('vua');
   const [source, setSource] = useState<Source>('lop');
+  const [setIndex, setSetIndex] = useState(0);
   const [groupIndex, setGroupIndex] = useState(0);
   const [skipped, setSkipped] = useState<Set<number> | null>(null);
   const [typed, setTyped] = useState('hello = xin chào\nschool = trường học');
@@ -53,7 +54,7 @@ export default function PracticeSheets() {
       .catch(() => setFontState('error'));
   }, []);
 
-  const set = source === 'tuGo' ? null : SETS[source][0];
+  const set = source === 'tuGo' ? null : SETS[source][setIndex];
   const group = set?.groups[groupIndex];
   const groupWords = useMemo(() => group?.words.map(toWord) ?? [], [group]);
   // Mặc định chỉ chọn vài từ đầu để không in quá nhiều tờ.
@@ -89,6 +90,13 @@ export default function PracticeSheets() {
 
   const pickSource = (next: Source) => {
     setSource(next);
+    setSetIndex(0);
+    setGroupIndex(0);
+    setSkipped(null);
+  };
+
+  const pickSet = (next: number) => {
+    setSetIndex(next);
     setGroupIndex(0);
     setSkipped(null);
   };
@@ -127,6 +135,17 @@ export default function PracticeSheets() {
           {choice('Cambridge', 'cambridge', source, pickSource)}
           {choice('Tự gõ', 'tuGo', source, pickSource)}
         </div>
+
+        {source !== 'tuGo' && SETS[source].length > 1 && (
+          <div className={styles.row}>
+            <span>Khối</span>
+            {SETS[source].map((item, i) => (
+              <button key={item.id} type="button" className={i === setIndex ? styles.on : styles.off} aria-pressed={i === setIndex} onClick={() => pickSet(i)}>
+                {item.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {set && (
           <>
