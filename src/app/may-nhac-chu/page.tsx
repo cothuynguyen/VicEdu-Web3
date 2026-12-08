@@ -9,10 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return (
-    <>
-      <style>{'body > header.header, body > footer.footer { display: none; } body > main { padding-top: 0 !important; }'}</style>
-      <Teleprompter />
-    </>
-  );
+  return <Teleprompter />;
 }

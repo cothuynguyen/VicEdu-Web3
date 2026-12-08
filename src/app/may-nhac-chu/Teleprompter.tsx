@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ACTION_LABELS,
@@ -112,7 +111,6 @@ function Setup({
   return (
     <div className={styles.setup}>
       <div className={styles.card}>
-        <Link href="/" className={styles.home}>← Trang chủ</Link>
         <h1 className={styles.title}>Máy nhắc chữ</h1>
 
         <label className={styles.label} htmlFor="loi">Dán lời đọc vào đây</label>
@@ -390,6 +388,15 @@ function Stage({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [settings.keys, run, onExit]);
+
+  // Khóa cuộn trang phía sau, để vuốt tay lúc đọc không làm trang trôi.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.overflow = 'hidden';
+    return () => {
+      root.style.overflow = '';
+    };
+  }, []);
 
   // Giữ cho màn hình không tự tắt trong lúc đọc.
   useEffect(() => {

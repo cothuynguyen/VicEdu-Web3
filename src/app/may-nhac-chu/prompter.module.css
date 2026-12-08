@@ -1,5 +1,4 @@
-.loading,
-.setup,
+/* Màn đọc phủ kín cả đầu trang và chân trang chung. */
 .stage {
   position: fixed;
   inset: 0;
@@ -7,6 +6,7 @@
 }
 
 .loading {
+  min-height: 60vh;
   display: grid;
   place-items: center;
   background: var(--bg-color);
@@ -14,7 +14,6 @@
 }
 
 .setup {
-  overflow-y: auto;
   background: var(--bg-color);
   padding: 24px 16px;
 }
@@ -22,17 +21,6 @@
 .card {
   max-width: 640px;
   margin: 0 auto;
-}
-
-.home {
-  display: inline-block;
-  margin-bottom: 14px;
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--primary);
-  font-weight: 600;
 }
 
 .title {
