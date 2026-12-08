@@ -78,6 +78,7 @@ export default function RootLayout({
                   <li><Link href="/danh-cho-phu-huynh">Dành cho Phụ huynh</Link></li>
                   <li><Link href="/may-nhac-chu">Máy nhắc chữ</Link></li>
                   <li><Link href="/vong-quay-may-man">Vòng quay may mắn</Link></li>
+                  <li><Link href="/luyen-viet">Luyện viết chữ đẹp</Link></li>
                 </ul>
               </div>
               <div>

@@ -1,0 +1,193 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import data from './words.json';
+import Sheet, { blockRows, Block, FONT, FONT_SIZE, LAYOUTS, Size, Word } from './Sheet';
+import styles from './luyen-viet.module.css';
+
+type Source = 'lop' | 'cambridge' | 'tuGo';
+type Group = { name: string; words: string[][] };
+type SetItem = { id: string; name: string; groups: Group[] };
+
+const SETS = data as unknown as Record<'lop' | 'cambridge', SetItem[]>;
+const FIRST_PICK = 6;
+const MAX_TYPED = 60;
+
+let canvas: CanvasRenderingContext2D | null = null;
+function measure(text: string, font: string) {
+  canvas ??= document.createElement('canvas').getContext('2d');
+  if (!canvas) return 0;
+  canvas.font = font;
+  return canvas.measureText(text).width;
+}
+
+const toWord = ([text, ipa, meaning]: string[]): Word => ({ text, ipa, meaning });
+
+function parseTyped(input: string): Word[] {
+  return input
+    .split('\n')
+    .map((row) => {
+      const [text = '', ...rest] = row.split('=');
+      return { text: text.replace(/\s+/g, ' ').trim(), ipa: '', meaning: rest.join('=').trim().slice(0, 60) };
+    })
+    .filter((word) => word.text)
+    .slice(0, MAX_TYPED);
+}
+
+export default function PracticeSheets() {
+  const [notebook, setNotebook] = useState<'4' | '5'>('4');
+  const [size, setSize] = useState<Size>('vua');
+  const [source, setSource] = useState<Source>('lop');
+  const [groupIndex, setGroupIndex] = useState(0);
+  const [skipped, setSkipped] = useState<Set<number> | null>(null);
+  const [typed, setTyped] = useState('hello = xin chào\nschool = trường học');
+  const [showIpa, setShowIpa] = useState(true);
+  const [showMeaning, setShowMeaning] = useState(true);
+  const [blank, setBlank] = useState(true);
+  const [fontState, setFontState] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  useEffect(() => {
+    document.fonts
+      .load(`20px ${FONT}`, 'aăâđêôơư')
+      .then((faces) => setFontState(faces.length ? 'ready' : 'error'))
+      .catch(() => setFontState('error'));
+  }, []);
+
+  const set = source === 'tuGo' ? null : SETS[source][0];
+  const group = set?.groups[groupIndex];
+  const groupWords = useMemo(() => group?.words.map(toWord) ?? [], [group]);
+  // Mặc định chỉ chọn vài từ đầu để không in quá nhiều tờ.
+  const unchecked = useMemo(
+    () => skipped ?? new Set(groupWords.map((_, i) => i).filter((i) => i >= FIRST_PICK)),
+    [skipped, groupWords],
+  );
+
+  const words = source === 'tuGo' ? parseTyped(typed) : groupWords.filter((_, i) => !unchecked.has(i));
+  const layout = LAYOUTS[notebook];
+  const available = layout.width - layout.line - 3;
+
+  const blocks: Block[] = [];
+  const tooLong: string[] = [];
+  if (fontState === 'ready') {
+    for (const word of words) {
+      const textWidth = (measure(word.text, `1000px ${FONT}`) * FONT_SIZE[size]) / 1000;
+      if (textWidth > available) {
+        tooLong.push(word.text);
+        continue;
+      }
+      const label = [showIpa || showMeaning ? word.text : '', showIpa ? word.ipa : '', showMeaning ? word.meaning : '']
+        .filter(Boolean)
+        .join('  ·  ');
+      blocks.push({ word, label, textWidth, labelWidth: (measure(label, '100px Arial') * 3.4) / 100 });
+    }
+  }
+
+  // Khối cuối cùng không cần chừa khoảng trống bên dưới nữa (cỡ vừa).
+  const perPage = Math.floor((layout.rows + (size === 'vua' ? 1 : 0)) / blockRows(size, blank));
+  const pages: Block[][] = [];
+  for (let i = 0; i < blocks.length; i += perPage) pages.push(blocks.slice(i, i + perPage));
+
+  const pickSource = (next: Source) => {
+    setSource(next);
+    setGroupIndex(0);
+    setSkipped(null);
+  };
+
+  const toggleWord = (index: number) => {
+    const next = new Set(unchecked);
+    if (!next.delete(index)) next.add(index);
+    setSkipped(next);
+  };
+
+  const choice = <T extends string>(label: string, value: T, current: T, onPick: (v: T) => void) => (
+    <button type="button" className={value === current ? styles.on : styles.off} aria-pressed={value === current} onClick={() => onPick(value)}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className={styles.wrap}>
+      <div className={styles.panel}>
+        <h1 className={styles.title}>Phiếu luyện chữ đẹp kèm từ tiếng Anh</h1>
+        <p className={styles.lead}>Chọn từ, bấm In, con vừa rèn chữ trên ô ly vừa học từ mới.</p>
+
+        <div className={styles.row}>
+          <span>Loại vở</span>
+          {choice('4 ô ly', '4', notebook, setNotebook)}
+          {choice('5 ô ly', '5', notebook, setNotebook)}
+        </div>
+        <div className={styles.row}>
+          <span>Cỡ chữ</span>
+          {choice('Vừa', 'vua', size, setSize)}
+          {choice('Nhỏ', 'nho', size, setSize)}
+        </div>
+        <div className={styles.row}>
+          <span>Từ vựng</span>
+          {choice('Theo lớp', 'lop', source, pickSource)}
+          {choice('Cambridge', 'cambridge', source, pickSource)}
+          {choice('Tự gõ', 'tuGo', source, pickSource)}
+        </div>
+
+        {set && (
+          <>
+            <label className={styles.field}>
+              {set.name}
+              <select value={groupIndex} onChange={(e) => { setGroupIndex(Number(e.target.value)); setSkipped(null); }}>
+                {set.groups.map((g, i) => (
+                  <option key={g.name} value={i}>{g.name} ({g.words.length} từ)</option>
+                ))}
+              </select>
+            </label>
+            <div className={styles.row}>
+              <button type="button" className={styles.off} onClick={() => setSkipped(new Set())}>Chọn tất cả</button>
+              <button type="button" className={styles.off} onClick={() => setSkipped(new Set(groupWords.map((_, i) => i)))}>Bỏ chọn</button>
+            </div>
+            <ul className={styles.words}>
+              {groupWords.map((word, i) => (
+                <li key={`${word.text}-${i}`}>
+                  <label>
+                    <input type="checkbox" checked={!unchecked.has(i)} onChange={() => toggleWord(i)} />
+                    <b>{word.text}</b> <small>{word.meaning}</small>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        {source === 'tuGo' && (
+          <label className={styles.field}>
+            Mỗi dòng một từ, có thể ghi thêm nghĩa sau dấu =
+            <textarea rows={7} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </label>
+        )}
+
+        <div className={styles.checks}>
+          <label><input type="checkbox" checked={showIpa} onChange={(e) => setShowIpa(e.target.checked)} /> Phiên âm</label>
+          <label><input type="checkbox" checked={showMeaning} onChange={(e) => setShowMeaning(e.target.checked)} /> Nghĩa tiếng Việt</label>
+          <label><input type="checkbox" checked={blank} onChange={(e) => setBlank(e.target.checked)} /> Dòng trống tự viết</label>
+        </div>
+
+        {tooLong.length > 0 && <p className={styles.warn}>Quá dài cho một dòng, chưa đưa vào phiếu: {tooLong.join(', ')}</p>}
+        {fontState === 'error' && <p className={styles.warn}>Chưa tải được chữ mẫu. Vui lòng tải lại trang.</p>}
+
+        <button type="button" className={styles.print} disabled={!pages.length} onClick={() => window.print()}>
+          In {pages.length} tờ A4
+        </button>
+        <p className={styles.note}>
+          Khi in: chọn khổ A4, tỷ lệ 100% hoặc &quot;Kích thước thực&quot;, không chọn &quot;Vừa trang&quot;. Nên in từ máy tính để ô ly đúng cỡ.
+        </p>
+      </div>
+
+      <div className={styles.preview}>
+        {fontState === 'loading' && <p>Đang tải chữ mẫu…</p>}
+        {fontState === 'ready' && !pages.length && <p>Hãy chọn hoặc gõ ít nhất một từ.</p>}
+        {pages.map((page, i) => (
+          <div className={styles.sheet} key={i}>
+            <Sheet layout={layout} size={size} blank={blank} blocks={page} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
