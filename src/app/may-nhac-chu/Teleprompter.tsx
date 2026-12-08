@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ACTION_LABELS,
@@ -111,6 +112,7 @@ function Setup({
   return (
     <div className={styles.setup}>
       <div className={styles.card}>
+        <Link href="/" className={styles.home}>← Trang chủ</Link>
         <h1 className={styles.title}>Máy nhắc chữ</h1>
 
         <label className={styles.label} htmlFor="loi">Dán lời đọc vào đây</label>

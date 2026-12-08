@@ -24,6 +24,17 @@
   margin: 0 auto;
 }
 
+.home {
+  display: inline-block;
+  margin-bottom: 14px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .title {
   font-size: 1.8rem;
   margin-bottom: 16px;
