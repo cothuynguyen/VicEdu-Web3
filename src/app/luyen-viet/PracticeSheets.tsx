@@ -138,7 +138,7 @@ export default function PracticeSheets() {
 
         {source !== 'tuGo' && SETS[source].length > 1 && (
           <div className={styles.row}>
-            <span>Khối</span>
+            <span>{source === 'lop' ? 'Khối' : 'Cấp độ'}</span>
             {SETS[source].map((item, i) => (
               <button key={item.id} type="button" className={i === setIndex ? styles.on : styles.off} aria-pressed={i === setIndex} onClick={() => pickSet(i)}>
                 {item.name}
