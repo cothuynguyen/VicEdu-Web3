@@ -1,3 +1,4 @@
+import type { Shape } from './chu';
 import { QR_MODULES, QR_PATH } from './qr';
 
 // Một tờ phiếu A4. Đơn vị trong SVG là milimét để ô ly in ra đúng kích thước thật.
@@ -5,7 +6,8 @@ export const FONT = 'VicEduLuyenChu';
 
 export type Word = { text: string; ipa: string; meaning: string };
 export type Size = 'vua' | 'nho';
-export type Block = { word: Word; label: string; labelWidth: number; textWidth: number };
+// shape: chữ dựng từ nét; null thì vẽ bằng font (chữ hoa, tiếng Việt có dấu, chữ số).
+export type Block = { word: Word; label: string; labelWidth: number; textWidth: number; shape: Shape | null };
 
 export type Layout = { line: number; x0: number; width: number; rows: number; name: string };
 export const LAYOUTS: Record<'4' | '5', Layout> = {
@@ -33,9 +35,9 @@ export function blockRows(size: Size, blank: boolean) {
   return blank ? 4 : 3;
 }
 
-type Props = { layout: Layout; size: Size; blank: boolean; blocks: Block[] };
+type Props = { id: string; layout: Layout; size: Size; blank: boolean; blocks: Block[] };
 
-export default function Sheet({ layout, size, blank, blocks }: Props) {
+export default function Sheet({ id, layout, size, blank, blocks }: Props) {
   const { line, x0, width, rows } = layout;
   const height = rows * line;
   const fontSize = FONT_SIZE[size];
@@ -45,6 +47,9 @@ export default function Sheet({ layout, size, blank, blocks }: Props) {
   const right = x0 + width - 1;
   const baseline = (n: number) => TOP + n * line;
 
+  const cell = fontSize / 2; // chiều cao chữ thường = 2 ô ly
+  const defs: React.ReactNode[] = [];
+  const traced: React.ReactNode[] = [];
   const models: React.ReactNode[] = [];
   const dots: React.ReactNode[] = [];
   const whites: React.ReactNode[] = [];
@@ -61,10 +66,37 @@ export default function Sheet({ layout, size, blank, blocks }: Props) {
     });
   };
 
-  const repeat = (key: string, y: number, block: Block, withModel: boolean) => {
+  // Mỗi từ chỉ khai báo hình một lần, các lần sau dùng lại.
+  blocks.forEach(({ shape }, index) => {
+    if (!shape) return;
+    defs.push(
+      <g key={`m${index}`} id={`${id}-m${index}`}>
+        <path d={shape.model} fill="#111" fillRule="evenodd" />
+        {shape.dots.map(([cx, cy, rx, ry], i) => <ellipse key={i} cx={cx} cy={cy} rx={rx} ry={ry} fill="#111" />)}
+      </g>,
+      <g key={`t${index}`} id={`${id}-t${index}`}>
+        <path d={shape.trace} fill="none" stroke="#333" strokeWidth={(size === 'vua' ? 0.36 : 0.26) / cell} strokeLinecap="round"
+          strokeLinejoin="round" strokeDasharray={`${0.01 / cell} ${(size === 'vua' ? 0.65 : 0.5) / cell}`} />
+        {shape.dots.map(([cx, cy, rx, ry], i) => <ellipse key={i} cx={cx} cy={cy} rx={rx * 0.8} ry={ry * 0.8} fill="#999" />)}
+      </g>,
+    );
+  });
+  const place = (key: string, ref: string, x: number, y: number) => (
+    <use key={key} href={`#${ref}`} transform={`translate(${x} ${y}) scale(${cell})`} />
+  );
+
+  const repeat = (key: string, y: number, block: Block, index: number, withModel: boolean) => {
     const { text } = block.word;
     const w = block.textWidth;
     let x = left;
+    if (block.shape) {
+      if (withModel) {
+        models.push(place(`${key}-m`, `${id}-m${index}`, x, y));
+        x += w + fontSize;
+      }
+      for (let n = 0; x + w <= right; n += 1, x += w + fontSize) traced.push(place(`${key}-${n}`, `${id}-t${index}`, x, y));
+      return;
+    }
     if (withModel) {
       offsets.forEach(([dx, dy], i) => {
         models.push(
@@ -78,8 +110,8 @@ export default function Sheet({ layout, size, blank, blocks }: Props) {
 
   blocks.forEach((block, index) => {
     const start = index * blockRows(size, blank);
-    repeat(`${index}a`, baseline(start + 1 + step), block, true);
-    repeat(`${index}b`, baseline(start + 1 + step * 2), block, false);
+    repeat(`${index}a`, baseline(start + 1 + step), block, index, true);
+    repeat(`${index}b`, baseline(start + 1 + step * 2), block, index, false);
   });
 
   const stroke = (bold: boolean) => ({ stroke: bold ? '#4f83c9' : '#a9c4e4', strokeWidth: bold ? 0.15 : 0.1 });
@@ -91,6 +123,7 @@ export default function Sheet({ layout, size, blank, blocks }: Props) {
       <text x={x0 + width} y={11} fontSize={3.2} textAnchor="end">{layout.name} (ô nhỏ 2 mm, dòng {line} mm)</text>
       <text x={x0} y={18} fontSize={3.2} fill="#555">Chữ đậm là mẫu, chữ chấm để tô{blank ? ', dòng trống để tự viết' : ''}.</text>
 
+      <defs>{defs}</defs>
       <g>{dots}</g>
       <g>{whites}</g>
       <g>
@@ -102,6 +135,7 @@ export default function Sheet({ layout, size, blank, blocks }: Props) {
         ))}
         <line x1={x0 + line} x2={x0 + line} y1={TOP} y2={TOP + height} stroke="#d9534f" strokeWidth={0.2} />
       </g>
+      <g>{traced}</g>
       <g>{models}</g>
 
       {blocks.map((block, index) => {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { canWrite, Letters, Shape, shapeText } from './chu';
+import letterData from './chu.json';
 import data from './words.json';
 import Sheet, { blockRows, Block, FONT, FONT_SIZE, LAYOUTS, Size, Word } from './Sheet';
 import styles from './luyen-viet.module.css';
@@ -9,9 +11,11 @@ type Source = 'lop' | 'cambridge' | 'tuGo';
 type Group = { name: string; words: string[][] };
 type SetItem = { id: string; name: string; groups: Group[] };
 
+const LETTERS = letterData as unknown as Letters;
 const SETS = data as unknown as Record<'lop' | 'cambridge', SetItem[]>;
 const FIRST_PICK = 6;
 const MAX_TYPED = 60;
+const MAX_LENGTH = 80; // dài hơn thì chắc chắn không vừa một dòng, khỏi dựng
 
 let canvas: CanvasRenderingContext2D | null = null;
 function measure(text: string, font: string) {
@@ -64,6 +68,20 @@ export default function PracticeSheets() {
   );
 
   const words = source === 'tuGo' ? parseTyped(typed) : groupWords.filter((_, i) => !unchecked.has(i));
+
+  // Dựng chữ lần lượt từng từ để trang không bị đứng. Gõ tay thì chờ ngừng gõ rồi mới dựng.
+  const [shapes, setShapes] = useState<Map<string, Shape | null>>(() => new Map());
+  const pending = words.find((word) => word.text.length <= MAX_LENGTH && canWrite(word.text) && !shapes.has(word.text))?.text;
+  const delay = source === 'tuGo' ? 400 : 20;
+  const remaining = words.filter((word) => word.text.length <= MAX_LENGTH && canWrite(word.text) && !shapes.has(word.text)).length;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => {
+      const shape = shapeText(LETTERS, pending);
+      setShapes((old) => new Map(old).set(pending, shape));
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [pending, delay]);
   const layout = LAYOUTS[notebook];
   const available = layout.width - layout.line - 3;
 
@@ -71,7 +89,16 @@ export default function PracticeSheets() {
   const tooLong: string[] = [];
   if (fontState === 'ready') {
     for (const word of words) {
-      const textWidth = (measure(word.text, `1000px ${FONT}`) * FONT_SIZE[size]) / 1000;
+      // Từ chỉ gồm chữ thường thì dựng từ nét; còn lại vẽ bằng font.
+      if (word.text.length > MAX_LENGTH) {
+        tooLong.push(word.text);
+        continue;
+      }
+      const shape = canWrite(word.text) ? shapes.get(word.text) : null;
+      if (shape === undefined) continue; // đang dựng
+      const textWidth = shape
+        ? (shape.width * FONT_SIZE[size]) / 2
+        : (measure(word.text, `1000px ${FONT}`) * FONT_SIZE[size]) / 1000;
       if (textWidth > available) {
         tooLong.push(word.text);
         continue;
@@ -79,7 +106,7 @@ export default function PracticeSheets() {
       const label = [showIpa || showMeaning ? word.text : '', showIpa ? word.ipa : '', showMeaning ? word.meaning : '']
         .filter(Boolean)
         .join('  ·  ');
-      blocks.push({ word, label, textWidth, labelWidth: (measure(label, '100px Arial') * 3.4) / 100 });
+      blocks.push({ word, label, textWidth, shape, labelWidth: (measure(label, '100px Arial') * 3.4) / 100 });
     }
   }
 
@@ -190,8 +217,8 @@ export default function PracticeSheets() {
         {tooLong.length > 0 && <p className={styles.warn}>Quá dài cho một dòng, chưa đưa vào phiếu: {tooLong.join(', ')}</p>}
         {fontState === 'error' && <p className={styles.warn}>Chưa tải được chữ mẫu. Vui lòng tải lại trang.</p>}
 
-        <button type="button" className={styles.print} disabled={!pages.length} onClick={() => window.print()}>
-          In {pages.length} tờ A4
+        <button type="button" className={styles.print} disabled={!pages.length || !!pending} onClick={() => window.print()}>
+          {pending ? `Đang dựng chữ… còn ${remaining} từ` : `In ${pages.length} tờ A4`}
         </button>
         <p className={styles.note}>
           Khi in: chọn khổ A4, tỷ lệ 100% hoặc &quot;Kích thước thực&quot;, không chọn &quot;Vừa trang&quot;. Nên in từ máy tính để ô ly đúng cỡ.
@@ -200,10 +227,11 @@ export default function PracticeSheets() {
 
       <div className={styles.preview}>
         {fontState === 'loading' && <p>Đang tải chữ mẫu…</p>}
-        {fontState === 'ready' && !pages.length && <p>Hãy chọn hoặc gõ ít nhất một từ.</p>}
+        {fontState === 'ready' && pending && <p>Đang dựng chữ mẫu…</p>}
+        {fontState === 'ready' && !pending && !pages.length && <p>Hãy chọn hoặc gõ ít nhất một từ.</p>}
         {pages.map((page, i) => (
           <div className={styles.sheet} key={i}>
-            <Sheet layout={layout} size={size} blank={blank} blocks={page} />
+            <Sheet id={`p${i}`} layout={layout} size={size} blank={blank} blocks={page} />
           </div>
         ))}
       </div>
