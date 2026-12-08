@@ -96,6 +96,26 @@ function xAt(stroke: Stroke, y: number) {
 
 type Prev = { line: Stroke | null; x: number; y: number; high: boolean };
 
+const GAP = 0.12;
+// Cặp chữ viết rời, không nối: mọi chữ đứng trước z, và b, o, v, w đứng trước r.
+const separate = (a: string, b: string) => b === 'z' || (HIGH_EXIT.includes(a) && b === 'r');
+
+// Độ dời để mực chữ mới cách mực phía trước đúng GAP.
+function apart(before: Stroke[], S: Stroke[]) {
+  let old = before.flatMap((st) => sample(st, 60));
+  const right = Math.max(...old.map((p) => p[0]));
+  old = old.filter((p) => p[0] > right - 1.5);
+  let need = -Infinity;
+  for (const q of S.flatMap((st) => sample(st, 60))) {
+    for (const p of old) {
+      const r = (p[2] + q[2]) / 2 + GAP;
+      const dy = p[1] - q[1];
+      if (Math.abs(dy) < r) need = Math.max(need, p[0] - q[0] + Math.sqrt(r * r - dy * dy));
+    }
+  }
+  return need;
+}
+
 function compose(U: Letters, word: string) {
   const strokes: Stroke[] = [];
   const dots: Dot[] = [];
@@ -106,7 +126,10 @@ function compose(U: Letters, word: string) {
     let lead: 'e' | 'high' | 'trim' | null = null;
     let drop = false;
     let dx = 0;
-    if (prev) {
+    if (i > 0 && separate(word[i - 1], c)) {
+      dx = apart(strokes, S);
+      prev = null;
+    } else if (prev) {
       const { x: xE, y: yE, high } = prev;
       if (c === 'e') {
         dx = xE - (bounds(U, c).lo + (high ? 0.02 : 0.12));
@@ -156,6 +179,7 @@ function compose(U: Letters, word: string) {
     if (dot) dots.push([dot[0] + dx, dot[1], dot[2], dot[3]]);
     if (c === 'z') dots.push([0.95 + dx, -0.96, 0.048, 0.048], [0.13 + dx, -0.07, 0.048, 0.048]);
     if (i === word.length - 1) break;
+    if (separate(c, word[i + 1])) continue; // chữ sau viết rời: không cần nét dẫn
 
     // Điểm ra cho chữ tiếp theo.
     if (c === 'o') {
