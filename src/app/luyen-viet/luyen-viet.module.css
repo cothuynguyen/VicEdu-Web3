@@ -51,6 +51,7 @@
 .field { display: block; font-weight: 600; margin-bottom: 12px; }
 
 .field select,
+.field input,
 .field textarea {
   display: block;
   width: 100%;
@@ -93,6 +94,8 @@
 
 .print:disabled { opacity: 0.5; cursor: default; }
 .note { color: var(--text-muted); font-size: 0.85rem; margin-top: 10px; }
+.count { opacity: 0.55; font-size: 0.8rem; margin-left: 4px; white-space: nowrap; }
+.names { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
 
 .preview { flex: 1; min-width: 0; }
 

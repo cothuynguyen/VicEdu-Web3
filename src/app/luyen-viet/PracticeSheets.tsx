@@ -5,6 +5,7 @@ import { canWrite, Letters, Shape, shapeText } from './chu';
 import letterData from './chu.json';
 import data from './words.json';
 import Sheet, { blockRows, Block, FONT, FONT_SIZE, LAYOUTS, Size, Word } from './Sheet';
+import { tangLuotIn, xemLuotIn } from './luot-in';
 import styles from './luyen-viet.module.css';
 
 type Source = 'lop' | 'cambridge' | 'tuGo';
@@ -50,6 +51,14 @@ export default function PracticeSheets() {
   const [showMeaning, setShowMeaning] = useState(true);
   const [blank, setBlank] = useState(true);
   const [fontState, setFontState] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Tên bé và lớp chỉ nằm trong trang này, không lưu và không gửi đi đâu.
+  const [studentName, setStudentName] = useState('');
+  const [studentClass, setStudentClass] = useState('');
+  const [printCount, setPrintCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    xemLuotIn().then(setPrintCount);
+  }, []);
 
   useEffect(() => {
     document.fonts
@@ -114,6 +123,22 @@ export default function PracticeSheets() {
   const perPage = Math.floor((layout.rows + (size === 'vua' ? 1 : 0)) / blockRows(size, blank));
   const pages: Block[][] = [];
   for (let i = 0; i < blocks.length; i += perPage) pages.push(blocks.slice(i, i + perPage));
+
+  // Đếm mỗi lần mở hộp thoại in (cả khi bấm Ctrl+P). Không đếm khi chưa có tờ nào.
+  // Pixel chỉ nhận số tờ và loại từ vựng, không nhận tên bé hay từ cụ thể.
+  const pageCount = pages.length;
+  useEffect(() => {
+    let last = 0;
+    const onPrint = () => {
+      if (!pageCount || Date.now() - last < 5000) return;
+      last = Date.now();
+      tangLuotIn().then((total) => total !== null && setPrintCount(total));
+      const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
+      fbq?.('trackCustom', 'InPhieuLuyenViet', { so_to: pageCount, nguon: source });
+    };
+    window.addEventListener('beforeprint', onPrint);
+    return () => window.removeEventListener('beforeprint', onPrint);
+  }, [pageCount, source]);
 
   const pickSource = (next: Source) => {
     setSource(next);
@@ -214,6 +239,17 @@ export default function PracticeSheets() {
           <label><input type="checkbox" checked={blank} onChange={(e) => setBlank(e.target.checked)} /> Dòng trống tự viết</label>
         </div>
 
+        <div className={styles.names}>
+          <label className={styles.field}>
+            Họ và tên của con
+            <input type="text" maxLength={24} value={studentName} onChange={(e) => setStudentName(e.target.value)} placeholder="Để trống nếu muốn tự viết" autoComplete="off" />
+          </label>
+          <label className={styles.field}>
+            Lớp
+            <input type="text" maxLength={8} value={studentClass} onChange={(e) => setStudentClass(e.target.value)} placeholder="3A" autoComplete="off" />
+          </label>
+        </div>
+
         {tooLong.length > 0 && <p className={styles.warn}>Quá dài cho một dòng, chưa đưa vào phiếu: {tooLong.join(', ')}</p>}
         {fontState === 'error' && <p className={styles.warn}>Chưa tải được chữ mẫu. Vui lòng tải lại trang.</p>}
 
@@ -222,6 +258,7 @@ export default function PracticeSheets() {
         </button>
         <p className={styles.note}>
           Khi in: chọn khổ A4, tỷ lệ 100% hoặc &quot;Kích thước thực&quot;, không chọn &quot;Vừa trang&quot;. Nên in từ máy tính để ô ly đúng cỡ.
+          {printCount !== null && <span className={styles.count}>({printCount})</span>}
         </p>
       </div>
 
@@ -231,7 +268,7 @@ export default function PracticeSheets() {
         {fontState === 'ready' && !pending && !pages.length && <p>Hãy chọn hoặc gõ ít nhất một từ.</p>}
         {pages.map((page, i) => (
           <div className={styles.sheet} key={i}>
-            <Sheet id={`p${i}`} layout={layout} size={size} blank={blank} blocks={page} />
+            <Sheet id={`p${i}`} layout={layout} size={size} blank={blank} blocks={page} studentName={studentName.trim()} studentClass={studentClass.trim()} />
           </div>
         ))}
       </div>

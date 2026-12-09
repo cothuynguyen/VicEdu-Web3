@@ -35,9 +35,9 @@ export function blockRows(size: Size, blank: boolean) {
   return blank ? 4 : 3;
 }
 
-type Props = { id: string; layout: Layout; size: Size; blank: boolean; blocks: Block[] };
+type Props = { id: string; layout: Layout; size: Size; blank: boolean; blocks: Block[]; studentName?: string; studentClass?: string };
 
-export default function Sheet({ id, layout, size, blank, blocks }: Props) {
+export default function Sheet({ id, layout, size, blank, blocks, studentName = '', studentClass = '' }: Props) {
   const { line, x0, width, rows } = layout;
   const height = rows * line;
   const fontSize = FONT_SIZE[size];
@@ -119,7 +119,12 @@ export default function Sheet({ id, layout, size, blank, blocks }: Props) {
 
   return (
     <svg viewBox="0 0 210 297" xmlns="http://www.w3.org/2000/svg" fontFamily="Arial, sans-serif">
-      <text x={x0} y={11} fontSize={3.6}>Họ và tên: ....................................................   Lớp: ................</text>
+      <text x={x0} y={11} fontSize={3.6}>
+        Họ và tên: {studentName ? <tspan fontWeight="bold">{studentName}</tspan> : '....................................................'}
+      </text>
+      <text x={x0 + 82} y={11} fontSize={3.6}>
+        Lớp: {studentClass ? <tspan fontWeight="bold">{studentClass}</tspan> : '................'}
+      </text>
       <text x={x0 + width} y={11} fontSize={3.2} textAnchor="end">{layout.name} (ô nhỏ 2 mm, dòng {line} mm)</text>
       <text x={x0} y={18} fontSize={3.2} fill="#555">Chữ đậm là mẫu, chữ chấm để tô{blank ? ', dòng trống để tự viết' : ''}.</text>
 
