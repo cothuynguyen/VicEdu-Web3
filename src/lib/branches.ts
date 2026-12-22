@@ -8,11 +8,13 @@ export type Branch = {
   addressLocality: string;
   addressRegion: string;
   telephone?: string;  // chỉ điền khi đã đối chiếu khớp với hồ sơ Google Maps
+  mapsUrl: string;     // link hồ sơ Google Maps của cơ sở (dạng ?cid=)
 };
 
 export const BRANCHES: Branch[] = [
   {
     slug: 'review-trung-tam-vicedu-viet-tri',
+    mapsUrl: 'https://www.google.com/maps?cid=13200903662350752233',
     name: 'VicEdu Việt Trì',
     anchor: 'Trung tâm tiếng Anh Việt Trì',
     streetAddress: 'Số 10 đường Hùng Quốc Vương',
@@ -22,6 +24,7 @@ export const BRANCHES: Branch[] = [
   },
   {
     slug: 'review-trung-tam-vicedu-tuyen-quang',
+    mapsUrl: 'https://www.google.com/maps?cid=16720400257027953623',
     name: 'VicEdu Tuyên Quang',
     anchor: 'Trung tâm tiếng Anh Tuyên Quang',
     streetAddress: 'Số 384 Quang Trung, Tầng 2 Tòa nhà Toàn Thắng',
@@ -30,6 +33,7 @@ export const BRANCHES: Branch[] = [
   },
   {
     slug: 'review-trung-tam-vicedu-dan-hoa',
+    mapsUrl: 'https://www.google.com/maps?cid=10412423991269948911',
     name: 'VicEdu Dân Hòa',
     anchor: 'Trung tâm tiếng Anh Dân Hòa',
     streetAddress: 'Số 288 Phố Vác, Dân Hòa',
@@ -38,6 +42,7 @@ export const BRANCHES: Branch[] = [
   },
   {
     slug: 'review-trung-tam-vicedu-lam-thao',
+    mapsUrl: 'https://www.google.com/maps?cid=7287531229098635497',
     name: 'VicEdu Lâm Thao',
     anchor: 'Trung tâm tiếng Anh Lâm Thao',
     streetAddress: 'Số 842 Cầu Hy Sơn',

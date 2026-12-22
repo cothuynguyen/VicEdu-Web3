@@ -124,6 +124,7 @@ export default async function ArticleDetailPage(props: PageProps) {
       name: thisBranch.name,
       url: pageUrl,
       telephone: thisBranch.telephone,
+      hasMap: thisBranch.mapsUrl,
       parentOrganization: { '@type': 'Organization', name: 'Hệ thống Giáo dục VicEdu', url: SITE_URL },
       address: {
         '@type': 'PostalAddress',
