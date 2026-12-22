@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import ViewCounter from './ViewCounter';
 import { isValidPreview, createPreviewClient } from '@/lib/preview';
+import { BRANCHES, branchBySlug } from '@/lib/branches';
+import { SITE_URL } from '@/lib/site';
 
 // Kết nối Supabase Server-side (không dùng 'use client' để tối ưu SEO)
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -88,8 +90,58 @@ export default async function ArticleDetailPage(props: PageProps) {
     fbq('track', 'PageView');
   ` : '';
 
+  // A2/A3: nhận diện bài review cơ sở để thêm khối link chéo và dữ liệu có cấu trúc
+  const thisBranch = branchBySlug(article.slug);
+  const pageUrl = `${SITE_URL}/bai-viet/${article.slug}`;
+  const jsonLd: Record<string, unknown>[] = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: article.title,
+      description: article.excerpt || undefined,
+      image: article.thumbnail_url || undefined,
+      datePublished: article.created_at,
+      dateModified: article.updated_at || article.created_at,
+      mainEntityOfPage: pageUrl,
+      author: { '@type': 'Organization', name: 'Hệ thống Giáo dục VicEdu', url: SITE_URL },
+      publisher: { '@type': 'Organization', name: 'Hệ thống Giáo dục VicEdu', url: SITE_URL },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Trang chủ', item: SITE_URL },
+        { '@type': 'ListItem', position: 2, name: 'Bài viết', item: `${SITE_URL}/bai-viet` },
+        { '@type': 'ListItem', position: 3, name: article.title, item: pageUrl },
+      ],
+    },
+  ];
+  if (thisBranch) {
+    // Chỉ khai báo thông tin tổ chức có thật (tên, địa chỉ). Không khai báo sao đánh giá.
+    jsonLd.push({
+      '@context': 'https://schema.org',
+      '@type': 'EducationalOrganization',
+      name: thisBranch.name,
+      url: pageUrl,
+      telephone: thisBranch.telephone,
+      parentOrganization: { '@type': 'Organization', name: 'Hệ thống Giáo dục VicEdu', url: SITE_URL },
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: thisBranch.streetAddress,
+        addressLocality: thisBranch.addressLocality,
+        addressRegion: thisBranch.addressRegion,
+        addressCountry: 'VN',
+      },
+    });
+  }
+  // Thoát ký tự "<" để nội dung bài không thể đóng thẻ script sớm
+  const jsonLdText = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+
   return (
     <>
+      {!isPreview && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText }} />
+      )}
       {!isPreview && <ViewCounter slug={article.slug} />}
       {!isPreview && article.facebook_pixel_id && (
         <script dangerouslySetInnerHTML={{ __html: fbPixelCode }} />
@@ -182,6 +234,23 @@ export default async function ArticleDetailPage(props: PageProps) {
           }}
         />
         
+        {/* A2: bài review cơ sở → link sang 3 bài review cơ sở còn lại */}
+        {thisBranch && (
+          <aside style={{ marginTop: '50px', padding: '24px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+            <h2 style={{ fontSize: '1.3rem', marginBottom: '14px' }}>Các cơ sở khác của VicEdu</h2>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '10px' }}>
+              {BRANCHES.filter((b) => b.slug !== thisBranch.slug).map((b) => (
+                <li key={b.slug}>
+                  <Link href={`/bai-viet/${b.slug}`} style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                    {b.anchor}
+                  </Link>
+                  <span style={{ color: 'var(--text-muted)' }}> · {b.streetAddress}, {b.addressLocality}</span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+
         {/* CSS nhúng cục bộ cho bài viết đẹp hơn */}
         <style dangerouslySetInnerHTML={{__html: `
           .article-content {

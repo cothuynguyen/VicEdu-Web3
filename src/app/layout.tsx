@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import MobileMenuHandler from '@/components/MobileMenuHandler';
 import { SITE_URL } from '@/lib/site';
+import { BRANCHES } from '@/lib/branches';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -79,6 +80,12 @@ export default function RootLayout({
                   <li><Link href="/may-nhac-chu">Máy nhắc chữ</Link></li>
                   <li><Link href="/vong-quay-may-man">Vòng quay may mắn</Link></li>
                   <li><Link href="/luyen-viet">Luyện viết chữ đẹp</Link></li>
+                </ul>
+                <h3 className="footer-title" style={{ marginTop: '1.5rem' }}>Review từng cơ sở</h3>
+                <ul className="footer-links">
+                  {BRANCHES.map((b) => (
+                    <li key={b.slug}><Link href={`/bai-viet/${b.slug}`}>{b.anchor}</Link></li>
+                  ))}
                 </ul>
               </div>
               <div>

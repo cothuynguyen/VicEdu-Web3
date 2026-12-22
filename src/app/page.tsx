@@ -4,6 +4,7 @@ export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 import Link from 'next/link';
 import { Globe, Target, Heart } from '@/components/LucideIcons';
+import { BRANCHES } from '@/lib/branches';
 
 export default function Home() {
   return (
@@ -76,6 +77,27 @@ export default function Home() {
                 <h3 style={{ fontSize: '1.25rem', marginBottom: '15px' }}>{f.title}</h3>
                 <p style={{ color: 'var(--text-muted)' }}>{f.desc}</p>
               </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Hệ thống 4 cơ sở: link nội bộ tới bài review từng cơ sở */}
+      <section className="section" style={{ background: '#f8fafc' }}>
+        <div className="container text-center">
+          <h2 style={{ fontSize: '2.2rem', marginBottom: '10px' }}>Hệ thống 4 cơ sở VicEdu</h2>
+          <p style={{ color: 'var(--text-muted)', margin: '0 auto 40px', maxWidth: '640px' }}>
+            Xem địa chỉ, chương trình học, học phí và đánh giá thực tế của phụ huynh tại cơ sở gần bạn nhất.
+          </p>
+          <div className="features-grid">
+            {BRANCHES.map((b) => (
+              <Link key={b.slug} href={`/bai-viet/${b.slug}`} className="glass-panel feature-card" style={{ padding: '30px 24px', textAlign: 'center', display: 'block', color: 'inherit' }}>
+                <h3 style={{ fontSize: '1.2rem', marginBottom: '10px' }}>{b.name}</h3>
+                <p style={{ color: 'var(--text-muted)', marginBottom: '14px', fontSize: '0.95rem' }}>
+                  {b.streetAddress}, {b.addressLocality}, {b.addressRegion}
+                </p>
+                <span style={{ color: 'var(--primary)', fontWeight: 600 }}>Xem review {b.anchor.replace('Trung tâm tiếng Anh ', '')} →</span>
+              </Link>
             ))}
           </div>
         </div>
