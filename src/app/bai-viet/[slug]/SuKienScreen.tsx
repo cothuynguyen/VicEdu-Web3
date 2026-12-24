@@ -4,7 +4,7 @@
 // Nhận lệnh từ cửa sổ điều khiển qua BroadcastChannel (cùng trình duyệt, cùng máy).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHANNEL_NAME, getFile, type MediaRef, type Scene, type ScreenMsg } from './sukienMedia';
+import { CHANNEL_NAME, fileIdOf, getFile, type MediaRef, type Scene, type ScreenMsg } from './sukienMedia';
 
 type Layer = {
   key: number;
@@ -149,7 +149,7 @@ export default function SuKienScreen() {
       } else if (m.t === 'show') {
         if (m.seq === lastSeq.current) return;
         lastSeq.current = m.seq;
-        const blob = await getFile(m.media.id);
+        const blob = await getFile(fileIdOf(m.media, m.page));
         if (!blob) {
           push({ key: m.seq, kind: 'black', fade: m.fade });
           return;

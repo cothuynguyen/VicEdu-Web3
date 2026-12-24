@@ -4,7 +4,7 @@
 // Timeline lưu trong localStorage của máy người chạy nhạc (không gửi lên máy chủ).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHANNEL_NAME, WHEEL_CHANNEL, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
+import { CHANNEL_NAME, WHEEL_CHANNEL, allFileIds, fileIdOf, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
 import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
 export type Song = { title: string; url: string };
@@ -192,6 +192,15 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const [screenOn, setScreenOn] = useState(false);
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
+  const [moreRow, setMoreRow] = useState<string | null>(null); // dòng đang mở menu ⋯ (đếm ngược, vòng quay)
+  useEffect(() => {
+    if (!moreRow) return;
+    const close = () => setMoreRow(null);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [moreRow]);
+  const [livePage, setLivePage] = useState(0); // trang đang chiếu của bộ slide
+  const [busy, setBusy] = useState(''); // đang xử lý PDF
   const [cd, setCd] = useState({ remaining: 0, running: false, done: false }); // đồng hồ đếm ngược đang chiếu
   const [wheel, setWheel] = useState<{ spinning: boolean; winner: string | null }>({ spinning: false, winner: null });
   const [wheelText, setWheelText] = useState('');
@@ -455,8 +464,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       if (r.scene.kind === 'countdown') setCd({ remaining: r.scene.seconds, running: true, done: false });
       else setWheel({ spinning: false, winner: null });
     } else if (r.media) {
-      send({ t: 'show', media: r.media, fade, seq: ++seqRef.current });
+      send({ t: 'show', media: r.media, fade, seq: ++seqRef.current, page: 0 });
       setLive(r.media);
+      setLivePage(0);
       if (r.media.kind === 'video') setVPlaying(true);
       if (r.media.kind === 'video' && r.media.audio === 'video') {
         setNow(null); // lấy tiếng từ video thì tắt nhạc nền để khỏi chồng tiếng
@@ -472,16 +482,76 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       } else play(r.src);
     }
   };
+  // Lật trang bộ slide đang chiếu (delta = +1 trang sau, -1 trang trước)
+  const slide = (delta: number) => {
+    if (typeof live !== 'object' || !live || !('pages' in live) || !live.pages) return;
+    const next = Math.min(live.pages - 1, Math.max(0, livePage + delta));
+    if (next === livePage) return;
+    send({ t: 'show', media: live, fade, seq: ++seqRef.current, page: next });
+    setLivePage(next);
+  };
+  const slideRef = useRef(slide);
+  slideRef.current = slide;
   const takeRef = useRef(take);
   takeRef.current = take;
   const specialRef = useRef(showSpecial);
   specialRef.current = showSpecial;
 
   // ----- Gắn ảnh/video vào dòng -----
+  // PDF (xuất từ Canva/PowerPoint): vẽ mỗi trang thành một ảnh, lưu trên máy, chiếu bằng phím → ←
+  const attachPdf = async (rowId: string, file: File) => {
+    if (busy) return;
+    const id = uid() + uid();
+    let saved = 0;
+    try {
+      setBusy('Đang mở PDF...');
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      if (doc.numPages > 150) {
+        flash('PDF có ' + doc.numPages + ' trang, nhiều hơn mức 150 trang. Hãy tách bớt rồi thử lại.');
+        return;
+      }
+      void navigator.storage?.persist?.();
+      for (let n = 1; n <= doc.numPages; n++) {
+        setBusy(`Đang xử lý trang ${n}/${doc.numPages}...`);
+        const page = await doc.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(3, 1920 / base.width) }); // rộng khoảng 1920px, đủ nét cho TV Full HD
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+        const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+        if (!blob) throw new Error('canvas');
+        await putFile(`${id}~${n - 1}`, blob);
+        saved = n;
+        page.cleanup();
+      }
+      const media: MediaRef = { id, name: file.name, kind: 'image', audio: 'music', pages: doc.numPages };
+      const old = dataRef.current.rows.find((r) => r.id === rowId)?.media;
+      setRow(rowId, { media, scene: undefined });
+      if (old) void delFiles(allFileIds(old));
+      flash(`Đã nạp ${doc.numPages} trang. Bấm dòng để chiếu, dùng phím → ← để lật trang.`);
+    } catch {
+      if (saved) void delFiles(Array.from({ length: saved }, (_, i) => `${id}~${i}`));
+      flash('Không đọc được file PDF này. Có thể file bị khóa mật khẩu hoặc bị lỗi, hãy xuất lại từ Canva/PowerPoint.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const attachFile = async (rowId: string, file: File) => {
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+      await attachPdf(rowId, file);
+      return;
+    }
     const kind = file.type.startsWith('video/') ? 'video' : file.type.startsWith('image/') ? 'image' : null;
     if (!kind) {
-      flash('Chỉ nhận file ảnh hoặc video.');
+      flash('Chỉ nhận file ảnh, video hoặc PDF.');
       return;
     }
     const id = uid() + uid();
@@ -494,13 +564,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     }
     const old = dataRef.current.rows.find((r) => r.id === rowId)?.media;
     setRow(rowId, { media: { id, name: file.name, kind, audio: kind === 'video' ? 'video' : 'music' }, scene: undefined });
-    if (old) void delFiles([old.id]);
+    if (old) void delFiles(allFileIds(old));
   };
   const removeMedia = (r: Row) => {
-    if (r.media) void delFiles([r.media.id]);
+    if (r.media) void delFiles(allFileIds(r.media));
     setRow(r.id, { media: undefined });
   };
-  const gcMedia = (rows: Row[]) => void delFiles(rows.flatMap((r) => (r.media ? [r.media.id] : [])));
+  const gcMedia = (rows: Row[]) => void delFiles(rows.flatMap((r) => (r.media ? allFileIds(r.media) : [])));
 
   // ----- Vòng quay: lệnh qua kênh riêng, danh sách dùng chung bộ nhớ với trang /vong-quay-may-man -----
   useEffect(() => {
@@ -582,6 +652,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
           e.preventDefault();
           takeRef.current(r);
         }
+      } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        slideRef.current(e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : -1);
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!d.rows.length) return;
         e.preventDefault();
@@ -620,7 +693,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
           .map((r) => r.find((c) => c) || '')
           .filter(Boolean)
           .join('\n');
-        void delFiles(dataRef.current.rows.flatMap((r) => (r.media ? [r.media.id] : [])));
+        void delFiles(dataRef.current.rows.flatMap((r) => (r.media ? allFileIds(r.media) : [])));
         setData({ meta, rows, active: -1 });
         flash(`Đã nhận ${rows.length} dòng Timeline.`);
       } else {
@@ -675,7 +748,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     });
   const delRow = (idx: number) => {
     const m = data.rows[idx]?.media;
-    if (m) void delFiles([m.id]);
+    if (m) void delFiles(allFileIds(m));
     setData((d) => ({
       ...d,
       rows: d.rows.filter((_, i) => i !== idx),
@@ -731,7 +804,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             <div>
               <div className="sk-pv-label live">ĐANG CHIẾU</div>
               <div className="sk-pv-box live">
-                <Thumb item={live === 'logo' && bg ? bg : live} empty="" cdSec={cd.remaining} />
+                <Thumb item={live === 'logo' && bg ? bg : live} empty="" cdSec={cd.remaining} page={livePage} />
               </div>
             </div>
           </div>
@@ -756,6 +829,25 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               </>
             )}
           </div>
+          {typeof live === 'object' && live && 'pages' in live && live.pages ? (
+            <div className="sk-panel">
+              <div className="sk-panel-h">
+                <b>📑 Slide</b>
+                <span className="sk-cd-big">
+                  {livePage + 1}/{live.pages}
+                </span>
+              </div>
+              <div className="sk-stage-btns">
+                <button type="button" className="sk-ctl" disabled={livePage <= 0} onClick={() => slide(-1)}>
+                  ◀ Trang trước
+                </button>
+                <button type="button" className="sk-take" disabled={livePage >= live.pages - 1} onClick={() => slide(1)}>
+                  Trang sau ▶
+                </button>
+              </div>
+              <div className="sk-small">Phím → hoặc PageDown: trang sau · ← hoặc PageUp: trang trước (bút bấm slide cũng dùng được)</div>
+            </div>
+          ) : null}
           {typeof live === 'object' && live && live.kind === 'scene' && live.scene.kind === 'countdown' && (
             <div className="sk-panel">
               <div className="sk-panel-h">
@@ -833,6 +925,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               )}
             </div>
           )}
+          {busy && <div className="sk-panel sk-busy">⏳ {busy}</div>}
           <div className="sk-panel sk-lt-panel">
             <div className="sk-panel-h">
               <b>Chữ chèn</b>
@@ -1117,7 +1210,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                       {r.media ? (
                         <>
                           <span className="sk-media-name" title={r.media.name}>
-                            {r.media.kind === 'video' ? '🎬' : '🖼'} {r.media.name}
+                            {r.media.pages ? '📑' : r.media.kind === 'video' ? '🎬' : '🖼'} {r.media.name}{r.media.pages ? ` (${r.media.pages} trang)` : ''}
                           </span>
                           {r.media.kind === 'video' && (
                             <select
@@ -1182,11 +1275,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                         </>
                       ) : (
                         <>
-                        <label className="sk-mini sk-file" title="Chọn file hoặc kéo thả file vào dòng này" onClick={(e) => e.stopPropagation()}>
-                          + Gắn ảnh/video
+                        <label className="sk-mini sk-file" title="Chọn file ảnh, video hoặc PDF (slide), hoặc kéo thả file vào dòng này" onClick={(e) => e.stopPropagation()}>
+                          + Ảnh/video/slide
                           <input
                             type="file"
-                            accept="image/*,video/*"
+                            accept="image/*,video/*,application/pdf,.pdf"
                             hidden
                             onChange={(e) => {
                               const f = e.target.files?.[0];
@@ -1195,26 +1288,41 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             }}
                           />
                         </label>
-                        <button
-                          type="button"
-                          className="sk-mini"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openSceneEdit(r);
-                          }}
-                        >
-                          ⏱ Đếm ngược
-                        </button>
-                        <button
-                          type="button"
-                          className="sk-mini"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setRow(r.id, { scene: { kind: 'wheel' } });
-                          }}
-                        >
-                          🎡 Vòng quay
-                        </button>
+                        <span className="sk-more">
+                          <button
+                            type="button"
+                            className="sk-mini"
+                            title="Thêm: đồng hồ đếm ngược, vòng quay may mắn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMoreRow(moreRow === r.id ? null : r.id);
+                            }}
+                          >
+                            ⋯
+                          </button>
+                          {moreRow === r.id && (
+                            <span className="sk-more-menu" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMoreRow(null);
+                                  openSceneEdit(r);
+                                }}
+                              >
+                                ⏱ Đếm ngược
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMoreRow(null);
+                                  setRow(r.id, { scene: { kind: 'wheel' } });
+                                }}
+                              >
+                                🎡 Vòng quay
+                              </button>
+                            </span>
+                          )}
+                        </span>
                         </>
                       )}
                     </div>
@@ -1294,7 +1402,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                     return;
                   }
                   const prev = data.rows.find((x) => x.id === sceneEdit.rowId)?.media;
-                  if (prev) void delFiles([prev.id]);
+                  if (prev) void delFiles(allFileIds(prev));
                   setRow(sceneEdit.rowId, { scene: { kind: 'countdown', seconds, label: sceneEdit.label.trim(), doneText: sceneEdit.doneText.trim() }, media: undefined });
                   setSceneEdit(null);
                 }}
@@ -1456,9 +1564,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 }
 
 // Ô xem trước nhỏ: ảnh, khung hình đầu của video, nền đen hoặc logo
-function Thumb({ item, empty, cdSec }: { item: LiveState; empty: string; cdSec?: number }) {
+function Thumb({ item, empty, cdSec, page = 0 }: { item: LiveState; empty: string; cdSec?: number; page?: number }) {
   const [url, setUrl] = useState('');
-  const id = typeof item === 'object' && item && 'id' in item ? item.id : '';
+  const id = typeof item === 'object' && item && 'id' in item ? fileIdOf(item, page) : '';
   useEffect(() => {
     let alive = true;
     let u = '';
@@ -1571,7 +1679,12 @@ const CSS = `
 .sk-cell{width:100%;border:1px solid transparent;border-radius:6px;padding:4px 6px;font:inherit;font-size:.92rem;line-height:1.45;background:transparent;resize:none;overflow:hidden;display:block;color:#0f172a}
 .sk-cell:hover{border-color:#e2e8f0}
 .sk-cell:focus{outline:none;border-color:#155eef;background:#fff}
-.sk-music{min-width:0}
+.sk-music{min-width:0;display:flex;flex-wrap:wrap;align-items:flex-start}
+.sk-music>:first-child{flex:1 0 100%;min-width:0}
+.sk-more{position:relative;display:inline-block}
+.sk-more-menu{position:absolute;z-index:20;top:100%;right:0;margin-top:4px;display:flex;flex-direction:column;min-width:150px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);overflow:hidden}
+.sk-more-menu button{border:0;background:#fff;padding:9px 12px;text-align:left;font-size:.88rem;cursor:pointer;color:#334155}
+.sk-more-menu button:hover{background:#eef4ff;color:#155eef}
 .sk-music-btns{display:flex;gap:6px;flex-wrap:wrap;padding:0 6px 2px}
 .sk-play{border:0;border-radius:8px;background:#dcfce7;color:#166534;font-weight:600;cursor:pointer;padding:5px 10px;font-size:.85rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-play:hover{background:#bbf7d0}
@@ -1603,6 +1716,7 @@ const CSS = `
 .sk-ctl{background:#e2e8f0;color:#0f172a}
 .sk-ctl-on{background:#dcfce7 !important;color:#166534 !important}
 .sk-th-img.cover{object-fit:cover}
+.sk-busy{background:#fef9c3;border-color:#facc15;font-weight:600}
 .sk-th-scene{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#1d3a7a,#070b16 75%);color:#fff}
 .sk-th-scene span{font-size:1.4rem}
 .sk-th-scene b{font-size:1.1rem;font-variant-numeric:tabular-nums}

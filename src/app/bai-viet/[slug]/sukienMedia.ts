@@ -11,7 +11,14 @@ export type MediaRef = {
   audio: 'video' | 'music';
   // Cách đặt hình lên màn: vừa khung (thấy đủ, có thể có viền đen) hoặc phủ kín (lấp đầy, có thể bị cắt)
   fit?: 'contain' | 'cover';
+  // Bộ slide từ PDF: số trang. Mỗi trang là một ảnh lưu riêng, id dạng `${id}~${số trang}`
+  pages?: number;
 };
+
+/** Id file trong kho cho một trang (bộ slide) hoặc cho cả ảnh/video */
+export const fileIdOf = (m: MediaRef, page = 0) => (m.pages ? `${m.id}~${Math.min(Math.max(page, 0), m.pages - 1)}` : m.id);
+/** Mọi id file của một mục (để xóa) */
+export const allFileIds = (m: MediaRef) => (m.pages ? Array.from({ length: m.pages }, (_, i) => `${m.id}~${i}`) : [m.id]);
 
 // Loại hình không phải file: đồng hồ đếm ngược, vòng quay may mắn
 export type Scene =
@@ -29,7 +36,7 @@ export type ScreenMsg =
   | { t: 'cd'; a: 'pause' | 'play' | 'reset' | 'add'; sec?: number }
   | { t: 'cdstate'; remaining: number; running: boolean; done: boolean }
   | { t: 'lt'; show: boolean; l1: string; l2: string }
-  | { t: 'show'; media: MediaRef; fade: boolean; seq: number }
+  | { t: 'show'; media: MediaRef; fade: boolean; seq: number; page?: number }
   | { t: 'black'; fade: boolean; seq: number }
   | { t: 'logo'; fade: boolean; seq: number; bg?: MediaRef | null } // bg: ảnh nền riêng của sự kiện (nếu có)
   | { t: 'vctl'; a: 'play' | 'pause' | 'restart' }
