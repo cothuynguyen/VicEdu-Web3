@@ -844,7 +844,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             onClick={(e) => {
                               e.stopPropagation();
                               setData((d) => ({ ...d, active: i }));
-                              playOrToggle(r.src);
+                              // Bật "chiếu luôn": bấm nút nhạc của dòng cũng đưa hình của dòng lên màn lớn (lần đầu);
+                              // các lần sau bấm lại thì tạm dừng/phát tiếp nhạc như cũ
+                              const alreadyLive = typeof live === 'object' && live !== null && live.id === r.media?.id;
+                              if (autoTake && r.media && !alreadyLive) take(r);
+                              else playOrToggle(r.src);
                             }}
                             title={now?.src === r.src && canPause ? (playing ? 'Bấm để tạm dừng' : 'Bấm để phát tiếp') : r.src}
                           >
