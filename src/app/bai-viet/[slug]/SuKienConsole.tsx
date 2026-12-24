@@ -4,10 +4,12 @@
 // Timeline lưu trong localStorage của máy người chạy nhạc (không gửi lên máy chủ).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CHANNEL_NAME, delFiles, getFile, putFile, type MediaRef, type ScreenMsg } from './sukienMedia';
 
 export type Song = { title: string; url: string };
 
-type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string };
+type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; media?: MediaRef };
+type LiveState = 'logo' | 'black' | MediaRef | null;
 type Saved = { meta: string; rows: Row[]; active: number };
 type Field = 'time' | 'content' | 'owner' | 'note' | 'music' | 'skip';
 
@@ -27,7 +29,7 @@ const COLS: { key: Exclude<Field, 'skip'>; label: string; width: string }[] = [
   { key: 'content', label: 'Nội dung', width: '1.5fr' },
   { key: 'owner', label: 'Phụ trách', width: '1fr' },
   { key: 'note', label: 'Lưu ý', width: '1.2fr' },
-  { key: 'music', label: 'Nhạc', width: '1.2fr' },
+  { key: 'music', label: 'Nhạc / Hình', width: '1.2fr' },
 ];
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -170,6 +172,18 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const activeRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // ----- Màn chiếu (cửa sổ thứ hai) -----
+  const chRef = useRef<BroadcastChannel | null>(null);
+  const winRef = useRef<Window | null>(null);
+  const seqRef = useRef(0);
+  const lastMsgRef = useRef<ScreenMsg | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const [screenOn, setScreenOn] = useState(false);
+  const [live, setLive] = useState<LiveState>('logo');
+  const [fade, setFade] = useState(true);
+  const [autoTake, setAutoTake] = useState(false);
+
   // Nạp dữ liệu đã lưu
   useEffect(() => {
     try {
@@ -229,6 +243,124 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     [labelOf, flash]
   );
 
+  // ----- Màn chiếu: kênh liên lạc -----
+  useEffect(() => {
+    const ch = new BroadcastChannel(CHANNEL_NAME);
+    chRef.current = ch;
+    ch.onmessage = (e: MessageEvent<ScreenMsg>) => {
+      if (e.data?.t === 'hello') {
+        setScreenOn(true);
+        // Màn chiếu vừa mở hoặc tải lại: gửi lại hình đang chiếu
+        if (lastMsgRef.current) ch.postMessage(lastMsgRef.current);
+      }
+    };
+    const iv = window.setInterval(() => {
+      if (winRef.current && winRef.current.closed) {
+        winRef.current = null;
+        setScreenOn(false);
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(iv);
+      ch.close();
+      chRef.current = null;
+    };
+  }, []);
+
+  const send = useCallback((m: ScreenMsg) => {
+    if (m.t === 'show' || m.t === 'black' || m.t === 'logo') lastMsgRef.current = m;
+    chRef.current?.postMessage(m);
+  }, []);
+
+  const openScreen = () => {
+    const w = window.open(`${window.location.pathname}?chieu=1`, 'vicedu-man-chieu', 'popup=yes,width=1280,height=720');
+    if (!w) {
+      flash('Trình duyệt đã chặn cửa sổ mới. Hãy cho phép cửa sổ bật lên cho viceduvn.com rồi bấm lại.');
+      return;
+    }
+    winRef.current = w;
+  };
+
+  const showSpecial = (kind: 'black' | 'logo') => {
+    send({ t: kind, fade, seq: ++seqRef.current });
+    setLive(kind);
+  };
+
+  // Đưa hình (và nhạc) của một dòng lên màn lớn
+  const take = (r: Row | undefined) => {
+    if (!r) return;
+    if (!r.media && !r.src) {
+      flash('Dòng này chưa gắn nhạc hay hình.');
+      return;
+    }
+    if (r.media) {
+      send({ t: 'show', media: r.media, fade, seq: ++seqRef.current });
+      setLive(r.media);
+      if (r.media.kind === 'video' && r.media.audio === 'video') {
+        setNow(null); // lấy tiếng từ video thì tắt nhạc nền để khỏi chồng tiếng
+        return;
+      }
+    }
+    if (r.src) play(r.src);
+  };
+  const takeRef = useRef(take);
+  takeRef.current = take;
+  const specialRef = useRef(showSpecial);
+  specialRef.current = showSpecial;
+
+  // ----- Gắn ảnh/video vào dòng -----
+  const attachFile = async (rowId: string, file: File) => {
+    const kind = file.type.startsWith('video/') ? 'video' : file.type.startsWith('image/') ? 'image' : null;
+    if (!kind) {
+      flash('Chỉ nhận file ảnh hoặc video.');
+      return;
+    }
+    const id = uid() + uid();
+    try {
+      void navigator.storage?.persist?.();
+      await putFile(id, file);
+    } catch {
+      flash('Không lưu được file vào trình duyệt (có thể đã hết dung lượng).');
+      return;
+    }
+    const old = dataRef.current.rows.find((r) => r.id === rowId)?.media;
+    setRow(rowId, { media: { id, name: file.name, kind, audio: kind === 'video' ? 'video' : 'music' } });
+    if (old) void delFiles([old.id]);
+  };
+  const removeMedia = (r: Row) => {
+    if (r.media) void delFiles([r.media.id]);
+    setRow(r.id, { media: undefined });
+  };
+  const gcMedia = (rows: Row[]) => void delFiles(rows.flatMap((r) => (r.media ? [r.media.id] : [])));
+
+  // Phím tắt: Enter = chiếu dòng đang chọn, mũi tên lên/xuống = đổi dòng, B = đen màn, L = logo
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const d = dataRef.current;
+      if (e.key === 'Enter') {
+        const r = d.rows[d.active];
+        if (r) {
+          e.preventDefault();
+          takeRef.current(r);
+        }
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!d.rows.length) return;
+        e.preventDefault();
+        const next = Math.max(0, Math.min(d.rows.length - 1, d.active + (e.key === 'ArrowDown' ? 1 : -1)));
+        setData((x) => ({ ...x, active: next }));
+      } else if (e.key === 'b' || e.key === 'B') {
+        specialRef.current('black');
+      } else if (e.key === 'l' || e.key === 'L') {
+        specialRef.current('logo');
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   // ----- Dán Timeline -----
   const handlePasted = useCallback(
     (html: string, text: string) => {
@@ -249,6 +381,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
           .map((r) => r.find((c) => c) || '')
           .filter(Boolean)
           .join('\n');
+        void delFiles(dataRef.current.rows.flatMap((r) => (r.media ? [r.media.id] : [])));
         setData({ meta, rows, active: -1 });
         flash(`Đã nhận ${rows.length} dòng Timeline.`);
       } else {
@@ -301,14 +434,20 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       rows.splice(idx + 1, 0, emptyRow());
       return { ...d, rows, active: d.active > idx ? d.active + 1 : d.active };
     });
-  const delRow = (idx: number) =>
+  const delRow = (idx: number) => {
+    const m = data.rows[idx]?.media;
+    if (m) void delFiles([m.id]);
     setData((d) => ({
       ...d,
       rows: d.rows.filter((_, i) => i !== idx),
       active: d.active === idx ? -1 : d.active > idx ? d.active - 1 : d.active,
     }));
+  };
   const clearAll = () => {
-    if (window.confirm('Xóa toàn bộ Timeline đang lưu trên máy này?')) setData({ meta: '', rows: [], active: -1 });
+    if (window.confirm('Xóa toàn bộ Timeline (và ảnh/video đã gắn) đang lưu trên máy này?')) {
+      gcMedia(data.rows);
+      setData({ meta: '', rows: [], active: -1 });
+    }
   };
 
   // ----- Thanh kéo chia đôi -----
@@ -361,6 +500,64 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             </span>
           </div>
         )}
+
+        {/* ===== Màn chiếu: xem trước / đang chiếu ===== */}
+        <div className="sk-stage">
+          <div className="sk-stage-bar">
+            <b>Màn chiếu</b>
+            <span className={'sk-status' + (screenOn ? ' on' : '')}>{screenOn ? '● Đã kết nối' : '○ Chưa mở'}</span>
+            <button type="button" className="sk-mini sk-open" onClick={openScreen}>
+              {screenOn ? 'Mở lại màn chiếu' : 'Mở màn chiếu'}
+            </button>
+          </div>
+          <div className="sk-pv-grid">
+            <div>
+              <div className="sk-pv-label">XEM TRƯỚC (dòng đang chọn)</div>
+              <div className="sk-pv-box">
+                <Thumb item={data.rows[data.active]?.media ?? null} empty="Dòng này chưa gắn hình" />
+              </div>
+            </div>
+            <div>
+              <div className="sk-pv-label live">ĐANG CHIẾU</div>
+              <div className="sk-pv-box live">
+                <Thumb item={live} empty="" />
+              </div>
+            </div>
+          </div>
+          <div className="sk-stage-btns">
+            <button type="button" className="sk-take" disabled={data.active < 0} onClick={() => take(data.rows[data.active])} title="Phím tắt: Enter">
+              ▶ CHIẾU
+            </button>
+            <button type="button" className="sk-ctl" onClick={() => showSpecial('black')} title="Phím tắt: B">
+              Đen màn hình
+            </button>
+            <button type="button" className="sk-ctl" onClick={() => showSpecial('logo')} title="Phím tắt: L">
+              Logo
+            </button>
+            {typeof live === 'object' && live && live.kind === 'video' && (
+              <>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'vctl', a: 'pause' })}>
+                  ⏸ Tạm dừng video
+                </button>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'vctl', a: 'play' })}>
+                  ▶ Tiếp
+                </button>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'vctl', a: 'restart' })}>
+                  ↺ Từ đầu
+                </button>
+              </>
+            )}
+          </div>
+          <div className="sk-stage-opts">
+            <label>
+              <input type="checkbox" checked={fade} onChange={(e) => setFade(e.target.checked)} /> Mờ dần khi chuyển hình
+            </label>
+            <label>
+              <input type="checkbox" checked={autoTake} onChange={(e) => setAutoTake(e.target.checked)} /> Bấm dòng là chiếu luôn
+            </label>
+          </div>
+          <div className="sk-small">Phím tắt: Enter chiếu · ↑ ↓ đổi dòng · B đen màn · L logo</div>
+        </div>
 
         <div className="sk-songs">
           {songs.map((s, i) => (
@@ -449,7 +646,19 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                   key={r.id}
                   ref={isActive ? activeRef : undefined}
                   className={'sk-grid sk-row' + (isActive ? ' active' : '') + (past ? ' past' : '')}
-                  onClick={() => setData((d) => (d.active === i ? d : { ...d, active: i }))}
+                  onClick={() => {
+                    setData((d) => (d.active === i ? d : { ...d, active: i }));
+                    if (autoTake) take(r);
+                  }}
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    const f = e.dataTransfer.files?.[0];
+                    if (!f) return;
+                    e.preventDefault();
+                    void attachFile(r.id, f);
+                  }}
                 >
                   <span className="sk-gutter">
                     <button
@@ -509,6 +718,42 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                         >
                           + Gắn nhạc
                         </button>
+                      )}
+                    </div>
+                    <div className="sk-media" onClick={(e) => e.stopPropagation()}>
+                      {r.media ? (
+                        <>
+                          <span className="sk-media-name" title={r.media.name}>
+                            {r.media.kind === 'video' ? '🎬' : '🖼'} {r.media.name}
+                          </span>
+                          {r.media.kind === 'video' && (
+                            <select
+                              value={r.media.audio}
+                              onChange={(e) => setRow(r.id, { media: { ...r.media!, audio: e.target.value as 'video' | 'music' } })}
+                              title="Chọn nguồn tiếng khi chiếu video này"
+                            >
+                              <option value="video">Tiếng: lấy từ video</option>
+                              <option value="music">Tiếng: lấy nhạc nền</option>
+                            </select>
+                          )}
+                          <button type="button" className="sk-mini" onClick={() => removeMedia(r)} title="Gỡ hình/video khỏi dòng">
+                            ×
+                          </button>
+                        </>
+                      ) : (
+                        <label className="sk-mini sk-file" title="Chọn file hoặc kéo thả file vào dòng này">
+                          + Gắn ảnh/video
+                          <input
+                            type="file"
+                            accept="image/*,video/*"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              if (f) void attachFile(r.id, f);
+                            }}
+                          />
+                        </label>
                       )}
                     </div>
                   </div>
@@ -678,6 +923,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                     .map((r) => r.find((c) => c) || '')
                     .filter(Boolean)
                     .join('\n');
+                  gcMedia(data.rows);
                   setData({ meta, rows, active: -1 });
                   setPending(null);
                   flash(`Đã nhập ${rows.length} dòng Timeline.`);
@@ -692,6 +938,41 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
     </div>
+  );
+}
+
+// Ô xem trước nhỏ: ảnh, khung hình đầu của video, nền đen hoặc logo
+function Thumb({ item, empty }: { item: LiveState; empty: string }) {
+  const [url, setUrl] = useState('');
+  const id = typeof item === 'object' && item ? item.id : '';
+  useEffect(() => {
+    let alive = true;
+    let u = '';
+    setUrl('');
+    if (id) {
+      getFile(id)
+        .then((b) => {
+          if (!alive || !b) return;
+          u = URL.createObjectURL(b);
+          setUrl(u);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [id]);
+
+  if (item === 'black') return <div className="sk-th-black">Đen màn hình</div>;
+  if (item === 'logo') return <div className="sk-th-logo">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.png" alt="" /></div>;
+  if (!item) return <div className="sk-th-empty">{empty}</div>;
+  if (!url) return <div className="sk-th-empty">Đang nạp...</div>;
+  return item.kind === 'image' ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt="" className="sk-th-img" />
+  ) : (
+    <video src={url + '#t=0.1'} muted preload="metadata" className="sk-th-img" />
   );
 }
 
@@ -719,7 +1000,7 @@ const CSS = `
 .sk-bar::after{content:'';position:absolute;left:3px;top:50%;width:4px;height:44px;margin-top:-22px;border-radius:3px;background:#94a3b8}
 .sk-bar:hover,.sk-bar.on{background:#bfdbfe}
 .sk-shield{position:absolute;inset:0;cursor:col-resize;z-index:30}
-.sk-player{background:#0f172a;border-radius:12px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.sk-player{width:min(100%,360px);background:#0f172a;border-radius:12px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .sk-iframe{width:100%;height:100%;border:0;display:block}
 .sk-player-empty{color:#94a3b8;font-size:.95rem;padding:20px;text-align:center}
 .sk-now{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:.9rem;margin:8px 0 2px;color:#334155}
@@ -769,6 +1050,31 @@ const CSS = `
 .sk-row:hover .sk-rowbtns,.sk-row.active .sk-rowbtns{opacity:1}
 .sk-rowbtns button{width:28px;height:24px;border:1px solid #e2e8f0;background:#fff;border-radius:6px;cursor:pointer;color:#475569;padding:0}
 .sk-addrow{margin:14px 6px 0;background:#e0e7ff;color:#1e3a8a}
+.sk-stage{margin-top:12px;padding:10px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc;display:grid;gap:8px}
+.sk-stage-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sk-status{font-size:.82rem;color:#64748b}
+.sk-status.on{color:#16a34a;font-weight:600}
+.sk-open{margin-left:auto}
+.sk-pv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sk-pv-label{font-size:.72rem;font-weight:700;color:#475569;margin-bottom:3px;letter-spacing:.02em}
+.sk-pv-label.live{color:#dc2626}
+.sk-pv-box{aspect-ratio:16/9;background:#0f172a;border-radius:8px;overflow:hidden;border:2px solid #94a3b8;display:flex;align-items:center;justify-content:center}
+.sk-pv-box.live{border-color:#dc2626}
+.sk-th-img{width:100%;height:100%;object-fit:contain;display:block}
+.sk-th-empty{color:#94a3b8;font-size:.75rem;text-align:center;padding:6px}
+.sk-th-black{color:#475569;font-size:.78rem}
+.sk-th-logo{width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#16233f,#05070d)}
+.sk-th-logo img{max-width:40%;max-height:50%;object-fit:contain}
+.sk-stage-btns{display:flex;gap:6px;flex-wrap:wrap}
+.sk-stage-btns button{border:0;border-radius:8px;padding:8px 12px;font-weight:600;cursor:pointer;font-size:.88rem}
+.sk-take{background:#dc2626;color:#fff}
+.sk-take:disabled{opacity:.4;cursor:default}
+.sk-ctl{background:#e2e8f0;color:#0f172a}
+.sk-stage-opts{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:#334155}
+.sk-media{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 6px}
+.sk-media-name{font-size:.8rem;color:#334155;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sk-media select{font-size:.8rem;padding:3px;border:1px solid #cbd5e1;border-radius:6px;max-width:100%}
+.sk-file{display:inline-block;cursor:pointer}
 .sk-modal{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px}
 .sk-dialog{background:#fff;border-radius:14px;width:min(520px,100%);max-height:88vh;overflow:auto;padding:16px;display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
 .sk-wide{width:min(900px,100%)}

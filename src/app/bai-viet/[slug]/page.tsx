@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import ViewCounter from './ViewCounter';
 import SuKienConsole, { type Song } from './SuKienConsole';
+import SuKienScreen from './SuKienScreen';
 import { isValidPreview, createPreviewClient } from '@/lib/preview';
 import { BRANCHES, branchBySlug } from '@/lib/branches';
 import { SITE_URL } from '@/lib/site';
@@ -48,7 +49,7 @@ function parseSongs(html: string): Song[] {
 
 type PageProps = {
   params: Promise<{ slug: string }>,
-  searchParams: Promise<{ preview?: string; exp?: string; sig?: string }>
+  searchParams: Promise<{ preview?: string; exp?: string; sig?: string; chieu?: string }>
 };
 
 // Chế độ Xem trước chỉ bật khi link có chữ ký hợp lệ từ Web 1 (xem src/lib/preview.ts).
@@ -108,6 +109,11 @@ export default async function ArticleDetailPage(props: PageProps) {
 
   if (!article) {
     notFound(); // Trả về trang 404 nếu không tìm thấy
+  }
+
+  // Cửa sổ "Màn chiếu" của trang nhạc nền sự kiện (chỉ hình, không có khung site)
+  if (EVENT_CONSOLE_SLUGS.includes(article.slug) && (await props.searchParams).chieu === '1') {
+    return <SuKienScreen />;
   }
 
   // Cấu hình mã Facebook Pixel (nếu có)
