@@ -189,6 +189,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const [live, setLive] = useState<LiveState>('logo');
   const [fade, setFade] = useState(true);
   const [autoTake, setAutoTake] = useState(false);
+  const autoTakeRef = useRef(false);
+  autoTakeRef.current = autoTake;
   const [bg, setBg] = useState<MediaRef | null>(null); // ảnh nền riêng của sự kiện
   const bgRef = useRef<MediaRef | null>(null);
   bgRef.current = bg;
@@ -460,6 +462,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         e.preventDefault();
         const next = Math.max(0, Math.min(d.rows.length - 1, d.active + (e.key === 'ArrowDown' ? 1 : -1)));
         setData((x) => ({ ...x, active: next }));
+        if (autoTakeRef.current && next !== d.active) takeRef.current(d.rows[next]); // bật "chiếu luôn" thì mũi tên cũng chiếu
       } else if (e.key === 'b' || e.key === 'B') {
         specialRef.current('black');
       } else if (e.key === 'l' || e.key === 'L') {
@@ -818,7 +821,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                       title="Đánh dấu đang ở dòng này"
                       onClick={(e) => {
                         e.stopPropagation();
+                        const turnOn = data.active !== i;
                         setData((d) => ({ ...d, active: d.active === i ? -1 : i }));
+                        if (turnOn && autoTake) take(r);
                       }}
                     >
                       {isActive ? '●' : i + 1}
@@ -871,7 +876,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                         </button>
                       )}
                     </div>
-                    <div className="sk-media" onClick={(e) => e.stopPropagation()}>
+                    <div className="sk-media">
                       {r.media ? (
                         <>
                           <span className="sk-media-name" title={r.media.name}>
@@ -880,6 +885,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                           {r.media.kind === 'video' && (
                             <select
                               value={r.media.audio}
+                              onClick={(e) => e.stopPropagation()}
                               onChange={(e) => setRow(r.id, { media: { ...r.media!, audio: e.target.value as 'video' | 'music' } })}
                               title="Chọn nguồn tiếng khi chiếu video này"
                             >
@@ -887,12 +893,20 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                               <option value="music">Tiếng: lấy nhạc nền</option>
                             </select>
                           )}
-                          <button type="button" className="sk-mini" onClick={() => removeMedia(r)} title="Gỡ hình/video khỏi dòng">
+                          <button
+                            type="button"
+                            className="sk-mini"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeMedia(r);
+                            }}
+                            title="Gỡ hình/video khỏi dòng"
+                          >
                             ×
                           </button>
                         </>
                       ) : (
-                        <label className="sk-mini sk-file" title="Chọn file hoặc kéo thả file vào dòng này">
+                        <label className="sk-mini sk-file" title="Chọn file hoặc kéo thả file vào dòng này" onClick={(e) => e.stopPropagation()}>
                           + Gắn ảnh/video
                           <input
                             type="file"
