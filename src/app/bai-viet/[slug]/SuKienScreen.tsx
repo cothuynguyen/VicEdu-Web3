@@ -53,6 +53,16 @@ export default function SuKienScreen() {
       } else if (m.t === 'black' || m.t === 'logo') {
         if (m.seq === lastSeq.current) return;
         lastSeq.current = m.seq;
+        // Nền sự kiện: nếu có ảnh nền riêng thì hiện ảnh đó thay cho logo mặc định
+        if (m.t === 'logo' && m.bg) {
+          const blob = await getFile(m.bg.id);
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            urlsRef.current.set(m.seq, url);
+            push({ key: m.seq, kind: 'media', media: m.bg, url, fade: m.fade });
+            return;
+          }
+        }
         push({ key: m.seq, kind: m.t, fade: m.fade });
       } else if (m.t === 'vctl') {
         const v = videoRef.current;

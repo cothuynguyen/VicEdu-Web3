@@ -15,6 +15,7 @@ type Field = 'time' | 'content' | 'owner' | 'note' | 'music' | 'skip';
 
 const STORE_KEY = 'vicedu-sukien-timeline-v1';
 const SPLIT_KEY = 'vicedu-sukien-split-v1';
+const BG_KEY = 'vicedu-sukien-bg-v1';
 
 const FIELD_LABEL: Record<Field, string> = {
   skip: 'Bỏ qua',
@@ -139,13 +140,18 @@ type Embed = { kind: 'iframe' | 'audio'; url: string };
 
 function toEmbed(src: string): Embed | null {
   const yt = src.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
-  if (yt) return { kind: 'iframe', url: `https://www.youtube.com/embed/${yt[1]}?autoplay=1&rel=0` };
+  if (yt) {
+    const origin = typeof window !== 'undefined' ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+    return { kind: 'iframe', url: `https://www.youtube.com/embed/${yt[1]}?autoplay=1&rel=0&enablejsapi=1${origin}` };
+  }
   const dr = src.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || src.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([\w-]+)/);
   if (dr) return { kind: 'iframe', url: `https://drive.google.com/file/d/${dr[1]}/preview` };
   if (/\.(mp3|wav|m4a|ogg|aac)(?:[?#].*)?$/i.test(src)) return { kind: 'audio', url: src };
   if (/^https?:\/\//i.test(src)) return { kind: 'iframe', url: src };
   return null;
 }
+
+const isYoutube = (src: string) => /youtu\.be\/|youtube\.com\//.test(src);
 
 function hostOf(u: string): string {
   try {
@@ -183,9 +189,21 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const [live, setLive] = useState<LiveState>('logo');
   const [fade, setFade] = useState(true);
   const [autoTake, setAutoTake] = useState(false);
+  const [bg, setBg] = useState<MediaRef | null>(null); // ảnh nền riêng của sự kiện
+  const bgRef = useRef<MediaRef | null>(null);
+  bgRef.current = bg;
+
+  // ----- Trình phát nhạc: tạm dừng / phát tiếp -----
+  const [playing, setPlaying] = useState(false);
+  const ifrRef = useRef<HTMLIFrameElement>(null);
+  const audRef = useRef<HTMLAudioElement>(null);
 
   // Nạp dữ liệu đã lưu
   useEffect(() => {
+    try {
+      const b = localStorage.getItem(BG_KEY);
+      if (b) setBg(JSON.parse(b) as MediaRef);
+    } catch {}
     try {
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) {
@@ -211,6 +229,14 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       localStorage.setItem(SPLIT_KEY, String(Math.round(split * 10) / 10));
     } catch {}
   }, [split, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (bg) localStorage.setItem(BG_KEY, JSON.stringify(bg));
+      else localStorage.removeItem(BG_KEY);
+    } catch {}
+  }, [bg, ready]);
 
   // Chỉ cuộn bên trong bảng Timeline, không kéo cả trang theo
   useEffect(() => {
@@ -239,9 +265,58 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         return;
       }
       setNow({ src, label: label || labelOf(src) });
+      setPlaying(true); // các trình phát đều tự chạy khi nạp
     },
     [labelOf, flash]
   );
+
+  // Gửi lệnh cho trình phát YouTube đang nhúng (cần enablejsapi=1)
+  const ytPost = (obj: Record<string, unknown>) => {
+    ifrRef.current?.contentWindow?.postMessage(JSON.stringify(obj), 'https://www.youtube.com');
+  };
+  const embedNow = now ? toEmbed(now.src) : null;
+  // YouTube và file mp3 tạm dừng được; Google Drive và link lạ thì không
+  const canPause = !!now && !!embedNow && (embedNow.kind === 'audio' || isYoutube(now.src));
+  const togglePause = () => {
+    if (!now || !embedNow) return;
+    if (embedNow.kind === 'audio') {
+      const a = audRef.current;
+      if (a) void (a.paused ? a.play() : a.pause());
+    } else if (isYoutube(now.src)) {
+      ytPost({ event: 'command', func: playing ? 'pauseVideo' : 'playVideo', args: '' });
+      setPlaying(!playing); // cập nhật ngay; trạng thái thật sẽ được YouTube báo về
+    } else {
+      setNow(null);
+    }
+  };
+  // Bài đang phát thì bấm lại = tạm dừng/phát tiếp; bài khác thì chuyển sang bài đó
+  const playOrToggle = (src: string, label?: string) => {
+    if (now?.src === src && canPause) togglePause();
+    else play(src, label);
+  };
+
+  // Nghe trạng thái từ YouTube để nút luôn đúng kể cả khi bấm ngay trong khung YouTube
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== 'https://www.youtube.com') return;
+      let d: unknown = e.data;
+      if (typeof d === 'string') {
+        try {
+          d = JSON.parse(d);
+        } catch {
+          return;
+        }
+      }
+      const o = d as { event?: string; info?: unknown };
+      let state: number | undefined;
+      if (o?.event === 'onStateChange' && typeof o.info === 'number') state = o.info;
+      else if (o?.event === 'infoDelivery' && o.info && typeof (o.info as { playerState?: number }).playerState === 'number') state = (o.info as { playerState: number }).playerState;
+      if (state === 1 || state === 3) setPlaying(true);
+      else if (state === 2 || state === 0 || state === 5) setPlaying(false);
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   // ----- Màn chiếu: kênh liên lạc -----
   useEffect(() => {
@@ -250,8 +325,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     ch.onmessage = (e: MessageEvent<ScreenMsg>) => {
       if (e.data?.t === 'hello') {
         setScreenOn(true);
-        // Màn chiếu vừa mở hoặc tải lại: gửi lại hình đang chiếu
-        if (lastMsgRef.current) ch.postMessage(lastMsgRef.current);
+        // Màn chiếu vừa mở hoặc tải lại: gửi lại hình đang chiếu (chưa có gì thì hiện ảnh nền)
+        if (!lastMsgRef.current) lastMsgRef.current = { t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current };
+        ch.postMessage(lastMsgRef.current);
       }
     };
     const iv = window.setInterval(() => {
@@ -282,8 +358,36 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   };
 
   const showSpecial = (kind: 'black' | 'logo') => {
-    send({ t: kind, fade, seq: ++seqRef.current });
+    send(kind === 'logo' ? { t: 'logo', fade, seq: ++seqRef.current, bg: bgRef.current } : { t: 'black', fade, seq: ++seqRef.current });
     setLive(kind);
+  };
+
+  // ----- Ảnh nền riêng của sự kiện (ảnh từ máy tính hoặc ảnh xuất từ Canva) -----
+  const setBgFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      flash('Ảnh nền chỉ nhận file ảnh (PNG, JPG...). Với Canva, hãy tải về dạng ảnh.');
+      return;
+    }
+    const id = 'bg-' + uid() + uid();
+    try {
+      void navigator.storage?.persist?.();
+      await putFile(id, file);
+    } catch {
+      flash('Không lưu được ảnh nền vào trình duyệt.');
+      return;
+    }
+    const old = bgRef.current;
+    const ref: MediaRef = { id, name: file.name, kind: 'image', audio: 'music' };
+    setBg(ref);
+    if (old) void delFiles([old.id]);
+    if (live === 'logo') send({ t: 'logo', fade, seq: ++seqRef.current, bg: ref });
+    flash('Đã đổi ảnh nền.');
+  };
+  const clearBg = () => {
+    const old = bgRef.current;
+    if (old) void delFiles([old.id]);
+    setBg(null);
+    if (live === 'logo') send({ t: 'logo', fade, seq: ++seqRef.current, bg: null });
   };
 
   // Đưa hình (và nhạc) của một dòng lên màn lớn
@@ -301,7 +405,12 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         return;
       }
     }
-    if (r.src) play(r.src);
+    if (r.src) {
+      // Đang là bài này thì phát tiếp nếu đang tạm dừng, không bắt đầu lại từ đầu
+      if (now?.src === r.src && canPause) {
+        if (!playing) togglePause();
+      } else play(r.src);
+    }
   };
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -463,44 +572,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 
   return (
     <div className="sk-wrap" ref={wrapRef} onPointerMove={onDrag} onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)}>
-      {/* ===== Nửa trái: nhạc ===== */}
+      {/* ===== Nửa trái: Màn chiếu ở trên, nhạc nền ở dưới ===== */}
       <section className="sk-pane sk-left" style={{ flexBasis: `${split}%` }}>
-        <h1 className="sk-h1">{title}</h1>
-
-        <div className="sk-player">
-          {now && embed ? (
-            embed.kind === 'audio' ? (
-              <audio key={now.src} controls autoPlay src={embed.url} style={{ width: '100%' }} />
-            ) : (
-              <iframe
-                key={now.src}
-                src={embed.url}
-                title={now.label}
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowFullScreen
-                className="sk-iframe"
-              />
-            )
-          ) : (
-            <div className="sk-player-empty">Chọn một bài bên dưới hoặc bấm ▶ ở dòng Timeline để phát</div>
-          )}
-        </div>
-        {now && (
-          <div className="sk-now">
-            <span>
-              Đang phát: <b>{now.label}</b>
-            </span>
-            <span className="sk-now-btns">
-              <a href={now.src} target="_blank" rel="noopener noreferrer">
-                Mở tab mới
-              </a>
-              <button type="button" onClick={() => setNow(null)}>
-                Dừng
-              </button>
-            </span>
-          </div>
-        )}
-
         {/* ===== Màn chiếu: xem trước / đang chiếu ===== */}
         <div className="sk-stage">
           <div className="sk-stage-bar">
@@ -520,7 +593,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             <div>
               <div className="sk-pv-label live">ĐANG CHIẾU</div>
               <div className="sk-pv-box live">
-                <Thumb item={live} empty="" />
+                <Thumb item={live === 'logo' && bg ? bg : live} empty="" />
               </div>
             </div>
           </div>
@@ -532,7 +605,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               Đen màn hình
             </button>
             <button type="button" className="sk-ctl" onClick={() => showSpecial('logo')} title="Phím tắt: L">
-              Logo
+              Về ảnh nền
             </button>
             {typeof live === 'object' && live && live.kind === 'video' && (
               <>
@@ -548,6 +621,29 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               </>
             )}
           </div>
+          <div className="sk-bg-row">
+            <span className="sk-small">
+              Ảnh nền: <b>{bg ? bg.name : 'Logo VicEdu (mặc định)'}</b>
+            </span>
+            <label className="sk-mini sk-file" title="Chọn ảnh nền cho sự kiện này (ảnh từ máy tính hoặc ảnh xuất từ Canva)">
+              Đổi ảnh nền
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void setBgFile(f);
+                }}
+              />
+            </label>
+            {bg && (
+              <button type="button" className="sk-mini" onClick={clearBg}>
+                Về logo mặc định
+              </button>
+            )}
+          </div>
           <div className="sk-stage-opts">
             <label>
               <input type="checkbox" checked={fade} onChange={(e) => setFade(e.target.checked)} /> Mờ dần khi chuyển hình
@@ -556,13 +652,68 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               <input type="checkbox" checked={autoTake} onChange={(e) => setAutoTake(e.target.checked)} /> Bấm dòng là chiếu luôn
             </label>
           </div>
-          <div className="sk-small">Phím tắt: Enter chiếu · ↑ ↓ đổi dòng · B đen màn · L logo</div>
+          <div className="sk-small">Phím tắt: Enter chiếu · ↑ ↓ đổi dòng · B đen màn · L ảnh nền</div>
         </div>
+
+        {/* ===== Nhạc nền ===== */}
+        <h1 className="sk-h1 sk-h1-music">{title}</h1>
+
+        <div className="sk-player">
+          {now && embed ? (
+            embed.kind === 'audio' ? (
+              <audio
+                key={now.src}
+                ref={audRef}
+                controls
+                autoPlay
+                src={embed.url}
+                style={{ width: '100%' }}
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+              />
+            ) : (
+              <iframe
+                key={now.src}
+                ref={ifrRef}
+                src={embed.url}
+                title={now.label}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                className="sk-iframe"
+                onLoad={() => {
+                  if (isYoutube(now.src)) ytPost({ event: 'listening', id: 1, channel: 'widget' });
+                }}
+              />
+            )
+          ) : (
+            <div className="sk-player-empty">Chọn một bài bên dưới hoặc bấm ▶ ở dòng Timeline để phát</div>
+          )}
+        </div>
+        {now && (
+          <div className="sk-now">
+            <span>
+              {playing ? 'Đang phát' : 'Tạm dừng'}: <b>{now.label}</b>
+            </span>
+            <span className="sk-now-btns">
+              {canPause && (
+                <button type="button" className="sk-pp" onClick={togglePause}>
+                  {playing ? '⏸ Tạm dừng' : '▶ Phát tiếp'}
+                </button>
+              )}
+              <a href={now.src} target="_blank" rel="noopener noreferrer">
+                Mở tab mới
+              </a>
+              <button type="button" onClick={() => setNow(null)}>
+                Dừng hẳn
+              </button>
+            </span>
+          </div>
+        )}
 
         <div className="sk-songs">
           {songs.map((s, i) => (
-            <button key={s.url + i} type="button" className={'sk-song' + (now?.src === s.url ? ' on' : '')} onClick={() => play(s.url, s.title)}>
-              <span className="sk-song-ic">{now?.src === s.url ? '♪' : '▶'}</span>
+            <button key={s.url + i} type="button" className={'sk-song' + (now?.src === s.url ? ' on' : '')} onClick={() => playOrToggle(s.url, s.title)}>
+              <span className="sk-song-ic">{now?.src === s.url ? (playing ? '⏸' : '▶') : '▶'}</span>
               <span>{s.title}</span>
             </button>
           ))}
@@ -688,11 +839,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             onClick={(e) => {
                               e.stopPropagation();
                               setData((d) => ({ ...d, active: i }));
-                              play(r.src);
+                              playOrToggle(r.src);
                             }}
-                            title={r.src}
+                            title={now?.src === r.src && canPause ? (playing ? 'Bấm để tạm dừng' : 'Bấm để phát tiếp') : r.src}
                           >
-                            ▶ {labelOf(r.src)}
+                            {now?.src === r.src && playing ? '⏸' : '▶'} {labelOf(r.src)}
                           </button>
                           <button
                             type="button"
@@ -996,6 +1147,10 @@ const CSS = `
 .sk-left{flex:0 0 42%;padding:14px 16px;background:#fff;overflow-y:auto}
 .sk-right{flex:1 1 0;background:#fff}
 .sk-h1{font-size:1.25rem;line-height:1.3;margin:0 0 10px;color:#0f172a}
+.sk-h1-music{margin-top:18px;padding-top:12px;border-top:2px solid #e2e8f0}
+.sk-now .sk-pp{background:#dcfce7;border-radius:8px;color:#166534;font-weight:600;padding:5px 10px}
+.sk-bg-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sk-bg-row b{color:#0f172a}
 .sk-bar{flex:0 0 10px;cursor:col-resize;background:#e2e8f0;position:relative;touch-action:none}
 .sk-bar::after{content:'';position:absolute;left:3px;top:50%;width:4px;height:44px;margin-top:-22px;border-radius:3px;background:#94a3b8}
 .sk-bar:hover,.sk-bar.on{background:#bfdbfe}

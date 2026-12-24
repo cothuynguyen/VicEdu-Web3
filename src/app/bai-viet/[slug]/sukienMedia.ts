@@ -14,7 +14,7 @@ export type MediaRef = {
 export type ScreenMsg =
   | { t: 'show'; media: MediaRef; fade: boolean; seq: number }
   | { t: 'black'; fade: boolean; seq: number }
-  | { t: 'logo'; fade: boolean; seq: number }
+  | { t: 'logo'; fade: boolean; seq: number; bg?: MediaRef | null } // bg: ảnh nền riêng của sự kiện (nếu có)
   | { t: 'vctl'; a: 'play' | 'pause' | 'restart' }
   | { t: 'hello' };
 
