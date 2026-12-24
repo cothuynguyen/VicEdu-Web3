@@ -13,7 +13,22 @@ export type MediaRef = {
   fit?: 'contain' | 'cover';
 };
 
+// Loại hình không phải file: đồng hồ đếm ngược, vòng quay may mắn
+export type Scene =
+  | { kind: 'countdown'; seconds: number; label: string; doneText: string }
+  | { kind: 'wheel' };
+
+// Kênh riêng giữa bảng điều khiển và trang vòng quay nhúng trong màn chiếu
+export const WHEEL_CHANNEL = 'vicedu-sukien-wheel-v1';
+export const WHEEL_STORE = 'vicedu-vong-quay-v1'; // khóa lưu danh sách của trang /vong-quay-may-man
+export type WheelMsg = { a: 'spin' } | { a: 'close'; remove: boolean } | { a: 'ping' };
+export type WheelState = { t: 'wstate'; spinning: boolean; winner: string | null };
+
 export type ScreenMsg =
+  | { t: 'scene'; scene: Scene; fade: boolean; seq: number }
+  | { t: 'cd'; a: 'pause' | 'play' | 'reset' | 'add'; sec?: number }
+  | { t: 'cdstate'; remaining: number; running: boolean; done: boolean }
+  | { t: 'lt'; show: boolean; l1: string; l2: string }
   | { t: 'show'; media: MediaRef; fade: boolean; seq: number }
   | { t: 'black'; fade: boolean; seq: number }
   | { t: 'logo'; fade: boolean; seq: number; bg?: MediaRef | null } // bg: ảnh nền riêng của sự kiện (nếu có)

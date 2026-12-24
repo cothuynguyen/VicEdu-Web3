@@ -68,7 +68,7 @@ function drawFace(size: number, entries: string[], colors: string[]) {
   return face;
 }
 
-export default function LuckyWheel() {
+export default function LuckyWheel({ embed = false }: { embed?: boolean }) {
   const [text, setText] = useState(SAMPLE_TEXT);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [results, setResults] = useState<Result[]>([]);
@@ -78,7 +78,7 @@ export default function LuckyWheel() {
   const [spinning, setSpinning] = useState(false);
   const [winner, setWinner] = useState<Winner | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [hidePanel, setHidePanel] = useState(false);
+  const [hidePanel, setHidePanel] = useState(embed);
   const [isFull, setIsFull] = useState(false);
   const [toast, setToast] = useState('');
   const [music, setMusic] = useState(false);
@@ -330,6 +330,35 @@ export default function LuckyWheel() {
     };
   }, [spin, winner, closeWinner]);
 
+  // Bản nhúng trong màn chiếu sự kiện: nhận lệnh quay/đóng từ bảng điều khiển và báo lại trạng thái
+  useEffect(() => {
+    if (!embed) return;
+    const ch = new BroadcastChannel('vicedu-sukien-wheel-v1');
+    const report = () => ch.postMessage({ t: 'wstate', spinning, winner: winner ? winner.name : null });
+    ch.onmessage = (e: MessageEvent<{ a: string; remove?: boolean }>) => {
+      if (e.data.a === 'spin') spin();
+      else if (e.data.a === 'close') closeWinner(Boolean(e.data.remove));
+      else if (e.data.a === 'ping') report();
+    };
+    report();
+    return () => ch.close();
+  }, [embed, spin, closeWinner, spinning, winner]);
+
+  // Bản nhúng: bảng điều khiển sửa danh sách trong bộ nhớ máy thì vòng quay cập nhật theo
+  useEffect(() => {
+    if (!embed) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORE || !e.newValue || spinningRef.current) return;
+      try {
+        const saved = JSON.parse(e.newValue);
+        if (typeof saved.text === 'string') setText((cur) => (cur === saved.text ? cur : saved.text));
+        if (saved.settings) setSettings(cleanSettings(saved.settings));
+      } catch { /* bỏ qua dữ liệu hỏng */ }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [embed]);
+
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = e.clipboardData.getData('text/plain');
     if (!pasted.includes('\t')) return;
@@ -398,7 +427,7 @@ export default function LuckyWheel() {
   const structured = (parts.length === 2 || parts.length === 3) && /^\d{4}$/.test(parts[parts.length - 1]);
 
   return (
-    <div ref={rootRef} className={styles.app}>
+    <div ref={rootRef} className={`${styles.app} ${embed ? styles.embed : ''}`}>
       <header className={styles.bar}>
         <Link href="/" className={styles.brand}>
           <img src="/logo.png" alt="Về trang chủ VicEdu" />

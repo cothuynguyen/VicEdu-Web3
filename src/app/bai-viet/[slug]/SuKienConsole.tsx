@@ -4,12 +4,16 @@
 // Timeline lưu trong localStorage của máy người chạy nhạc (không gửi lên máy chủ).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHANNEL_NAME, delFiles, getFile, putFile, type MediaRef, type ScreenMsg } from './sukienMedia';
+import { CHANNEL_NAME, WHEEL_CHANNEL, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
+import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
 export type Song = { title: string; url: string };
 
-type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; media?: MediaRef };
-type LiveState = 'logo' | 'black' | MediaRef | null;
+type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; media?: MediaRef; scene?: Scene };
+type SceneLive = { kind: 'scene'; scene: Scene };
+type LiveState = 'logo' | 'black' | MediaRef | SceneLive | null;
+
+const mmss = (totalSec: number) => `${String(Math.floor(totalSec / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`;
 type Saved = { meta: string; rows: Row[]; active: number };
 type Field = 'time' | 'content' | 'owner' | 'note' | 'music' | 'skip';
 
@@ -181,13 +185,22 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   // ----- Màn chiếu (cửa sổ thứ hai) -----
   const chRef = useRef<BroadcastChannel | null>(null);
   const winRef = useRef<Window | null>(null);
-  const seqRef = useRef(0);
+  const seqRef = useRef(Date.now()); // tăng dần kể cả khi tải lại trang điều khiển (màn chiếu dùng số này làm khóa lớp)
   const lastMsgRef = useRef<ScreenMsg | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
   const [screenOn, setScreenOn] = useState(false);
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
+  const [cd, setCd] = useState({ remaining: 0, running: false, done: false }); // đồng hồ đếm ngược đang chiếu
+  const [wheel, setWheel] = useState<{ spinning: boolean; winner: string | null }>({ spinning: false, winner: null });
+  const [wheelText, setWheelText] = useState('');
+  const [wheelResults, setWheelResults] = useState<{ name: string; time: string }[]>([]);
+  const wchRef = useRef<BroadcastChannel | null>(null);
+  const [lt, setLt] = useState({ l1: '', l2: '', show: false }); // chữ chèn
+  const ltRef = useRef(lt);
+  ltRef.current = lt;
+  const [sceneEdit, setSceneEdit] = useState<{ rowId: string; min: number; sec: number; label: string; doneText: string } | null>(null);
   const [live, setLive] = useState<LiveState>('logo');
   const [fade, setFade] = useState(true);
   const [autoTake, setAutoTake] = useState(false);
@@ -334,6 +347,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         // Màn chiếu vừa mở hoặc tải lại: gửi lại hình đang chiếu (chưa có gì thì hiện ảnh nền)
         if (!lastMsgRef.current) lastMsgRef.current = { t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current };
         ch.postMessage(lastMsgRef.current);
+        if (ltRef.current.show) ch.postMessage({ t: 'lt', ...ltRef.current } satisfies ScreenMsg);
+      } else if (m?.t === 'cdstate') {
+        setCd({ remaining: m.remaining, running: m.running, done: m.done });
       } else if (m?.t === 'alive') {
         aliveRef.current = Date.now();
         setScreenOn(true);
@@ -355,7 +371,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   }, []);
 
   const send = useCallback((m: ScreenMsg) => {
-    if (m.t === 'show' || m.t === 'black' || m.t === 'logo') lastMsgRef.current = m;
+    if (m.t === 'show' || m.t === 'black' || m.t === 'logo' || m.t === 'scene') lastMsgRef.current = m;
     chRef.current?.postMessage(m);
   }, []);
 
@@ -386,7 +402,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const resync = () => {
     if (lastMsgRef.current) {
       const m = lastMsgRef.current;
-      send(m.t === 'show' || m.t === 'black' || m.t === 'logo' ? { ...m, fade: false, seq: ++seqRef.current } : m);
+      if (m.t === 'scene' && m.scene.kind === 'countdown') {
+        flash('Đồng hồ đếm ngược không gửi lại được (sẽ chạy lại từ đầu). Nếu cần, hãy bấm CHIẾU lại dòng đó.');
+        return;
+      }
+      send(m.t === 'show' || m.t === 'black' || m.t === 'logo' || m.t === 'scene' ? { ...m, fade: false, seq: ++seqRef.current } : m);
     } else {
       send({ t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current });
     }
@@ -429,11 +449,12 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   // Đưa hình (và nhạc) của một dòng lên màn lớn
   const take = (r: Row | undefined) => {
     if (!r) return;
-    if (!r.media && !r.src) {
-      flash('Dòng này chưa gắn nhạc hay hình.');
-      return;
-    }
-    if (r.media) {
+    if (r.scene) {
+      send({ t: 'scene', scene: r.scene, fade, seq: ++seqRef.current });
+      setLive({ kind: 'scene', scene: r.scene });
+      if (r.scene.kind === 'countdown') setCd({ remaining: r.scene.seconds, running: true, done: false });
+      else setWheel({ spinning: false, winner: null });
+    } else if (r.media) {
       send({ t: 'show', media: r.media, fade, seq: ++seqRef.current });
       setLive(r.media);
       if (r.media.kind === 'video') setVPlaying(true);
@@ -441,6 +462,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         setNow(null); // lấy tiếng từ video thì tắt nhạc nền để khỏi chồng tiếng
         return;
       }
+    } else {
+      showSpecial('logo'); // dòng chưa gắn hình: quay về ảnh nền
     }
     if (r.src) {
       // Đang là bài này thì phát tiếp nếu đang tạm dừng, không bắt đầu lại từ đầu
@@ -470,7 +493,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       return;
     }
     const old = dataRef.current.rows.find((r) => r.id === rowId)?.media;
-    setRow(rowId, { media: { id, name: file.name, kind, audio: kind === 'video' ? 'video' : 'music' } });
+    setRow(rowId, { media: { id, name: file.name, kind, audio: kind === 'video' ? 'video' : 'music' }, scene: undefined });
     if (old) void delFiles([old.id]);
   };
   const removeMedia = (r: Row) => {
@@ -478,6 +501,73 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     setRow(r.id, { media: undefined });
   };
   const gcMedia = (rows: Row[]) => void delFiles(rows.flatMap((r) => (r.media ? [r.media.id] : [])));
+
+  // ----- Vòng quay: lệnh qua kênh riêng, danh sách dùng chung bộ nhớ với trang /vong-quay-may-man -----
+  useEffect(() => {
+    const ch = new BroadcastChannel(WHEEL_CHANNEL);
+    wchRef.current = ch;
+    ch.onmessage = (e: MessageEvent<WheelState>) => {
+      if (e.data?.t === 'wstate') setWheel({ spinning: e.data.spinning, winner: e.data.winner });
+    };
+    return () => {
+      ch.close();
+      wchRef.current = null;
+    };
+  }, []);
+  const wsend = (m: WheelMsg) => wchRef.current?.postMessage(m);
+  const readWheelStore = () => {
+    try {
+      return JSON.parse(localStorage.getItem(WHEEL_STORE) || 'null');
+    } catch {
+      return null;
+    }
+  };
+  useEffect(() => {
+    const load = () => {
+      const st = readWheelStore();
+      setWheelText(typeof st?.text === 'string' ? st.text : '');
+      setWheelResults(Array.isArray(st?.results) ? st.results : []);
+    };
+    load();
+    const onStore = (e: StorageEvent) => {
+      if (e.key === WHEEL_STORE) load();
+    };
+    window.addEventListener('storage', onStore);
+    return () => window.removeEventListener('storage', onStore);
+  }, []);
+  const saveWheelText = (text: string) => {
+    setWheelText(text);
+    const st = readWheelStore() || {};
+    try {
+      localStorage.setItem(WHEEL_STORE, JSON.stringify({ ...st, text }));
+    } catch {}
+  };
+
+  // ----- Chữ chèn (tên tiết mục, đại biểu) -----
+  const sendLt = (next: { l1: string; l2: string; show: boolean }) => {
+    setLt(next);
+    send({ t: 'lt', ...next });
+  };
+  const toggleLt = () => sendLt({ ...ltRef.current, show: !ltRef.current.show });
+  const toggleLtRef = useRef(toggleLt);
+  toggleLtRef.current = toggleLt;
+  const fillLtFromRow = () => {
+    const r = data.rows[data.active];
+    if (!r) {
+      flash('Hãy chọn một dòng Timeline trước.');
+      return;
+    }
+    const l1 = (r.content || '').split('\n')[0].trim();
+    const l2 = (r.owner || '').split('\n')[0].trim();
+    sendLt({ l1, l2, show: ltRef.current.show });
+  };
+
+  // ----- Đồng hồ đếm ngược: lưu cài đặt cho dòng -----
+  const openSceneEdit = (r: Row) => {
+    const sc = r.scene?.kind === 'countdown' ? r.scene : null;
+    const total = sc ? sc.seconds : 300;
+    setSceneEdit({ rowId: r.id, min: Math.floor(total / 60), sec: total % 60, label: sc ? sc.label : 'Chương trình sẽ bắt đầu sau', doneText: sc ? sc.doneText : 'Bắt đầu!' });
+  };
 
   // Phím tắt: Enter = chiếu dòng đang chọn, mũi tên lên/xuống = đổi dòng, B = đen màn, L = logo
   useEffect(() => {
@@ -500,6 +590,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         if (autoTakeRef.current && next !== d.active) takeRef.current(d.rows[next]); // bật "chiếu luôn" thì mũi tên cũng chiếu
       } else if (e.key === 'b' || e.key === 'B') {
         specialRef.current('black');
+      } else if (e.key === 't' || e.key === 'T') {
+        toggleLtRef.current();
       } else if (e.key === 'l' || e.key === 'L') {
         specialRef.current('logo');
       }
@@ -606,6 +698,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   };
 
   const embed = now ? toEmbed(now.src) : null;
+  const activeRow = data.rows[data.active];
+  const previewItem: LiveState = !activeRow ? null : activeRow.scene ? { kind: 'scene', scene: activeRow.scene } : (activeRow.media ?? 'logo');
   const pickRow = pick ? data.rows.find((r) => r.id === pick) : null;
 
   return (
@@ -631,13 +725,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             <div>
               <div className="sk-pv-label">XEM TRƯỚC (dòng đang chọn)</div>
               <div className="sk-pv-box">
-                <Thumb item={data.rows[data.active]?.media ?? null} empty="Dòng này chưa gắn hình" />
+                <Thumb item={previewItem === 'logo' && bg ? bg : previewItem} empty="Chọn một dòng Timeline" cdSec={previewItem && typeof previewItem === 'object' && previewItem.kind === 'scene' && previewItem.scene.kind === 'countdown' ? previewItem.scene.seconds : undefined} />
               </div>
             </div>
             <div>
               <div className="sk-pv-label live">ĐANG CHIẾU</div>
               <div className="sk-pv-box live">
-                <Thumb item={live === 'logo' && bg ? bg : live} empty="" />
+                <Thumb item={live === 'logo' && bg ? bg : live} empty="" cdSec={cd.remaining} />
               </div>
             </div>
           </div>
@@ -661,6 +755,107 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 </button>
               </>
             )}
+          </div>
+          {typeof live === 'object' && live && live.kind === 'scene' && live.scene.kind === 'countdown' && (
+            <div className="sk-panel">
+              <div className="sk-panel-h">
+                <b>⏱ Đồng hồ đếm ngược</b>
+                <span className={'sk-cd-big' + (cd.done ? ' done' : '')}>{cd.done ? 'HẾT GIỜ' : mmss(cd.remaining)}</span>
+              </div>
+              <div className="sk-stage-btns">
+                <button type="button" className={'sk-ctl' + (cd.running ? '' : ' sk-ctl-on')} onClick={() => send({ t: 'cd', a: cd.running ? 'pause' : 'play' })}>
+                  {cd.running ? '⏸ Tạm dừng' : '▶ Tiếp tục'}
+                </button>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'cd', a: 'reset' })}>
+                  ↺ Đặt lại
+                </button>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'cd', a: 'add', sec: 60 })}>
+                  +1 phút
+                </button>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'cd', a: 'add', sec: -60 })}>
+                  −1 phút
+                </button>
+                <button type="button" className="sk-ctl" onClick={() => send({ t: 'cd', a: 'add', sec: 10 })}>
+                  +10 giây
+                </button>
+              </div>
+            </div>
+          )}
+          {typeof live === 'object' && live && live.kind === 'scene' && live.scene.kind === 'wheel' && (
+            <div className="sk-panel">
+              <div className="sk-panel-h">
+                <b>🎡 Vòng quay may mắn</b>
+                <span className="sk-small">{wheel.spinning ? 'Đang quay...' : wheel.winner ? 'Có người trúng' : 'Sẵn sàng'}</span>
+              </div>
+              <div className="sk-stage-btns">
+                <button type="button" className="sk-take" disabled={wheel.spinning || !!wheel.winner} onClick={() => wsend({ a: 'spin' })}>
+                  🎡 QUAY
+                </button>
+              </div>
+              {wheel.winner && (
+                <div className="sk-winner">
+                  <div>
+                    🎉 <b>{wheel.winner}</b>
+                  </div>
+                  <div className="sk-stage-btns">
+                    <button type="button" className="sk-ctl" onClick={() => wsend({ a: 'close', remove: false })}>
+                      Giữ lại tên
+                    </button>
+                    <button type="button" className="sk-ctl sk-ctl-on" onClick={() => wsend({ a: 'close', remove: true })}>
+                      Xóa tên này, quay tiếp
+                    </button>
+                  </div>
+                </div>
+              )}
+              <details className="sk-wheel-list">
+                <summary>Danh sách vòng quay ({wheelText.split('\n').filter((x) => x.trim()).length} tên)</summary>
+                <textarea
+                  value={wheelText}
+                  disabled={wheel.spinning}
+                  rows={6}
+                  spellCheck={false}
+                  placeholder={'Mỗi dòng một tên. Ví dụ:\nNgọc Diệp - 8A2 - 2243\nCó thể dán thẳng từ Google Sheet'}
+                  onChange={(e) => saveWheelText(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text/plain');
+                    if (!pasted.includes('\t')) return;
+                    e.preventDefault();
+                    const clean = pasted.replace(/\r/g, '').split('\n').map(formatPastedLine).join('\n');
+                    const el = e.currentTarget;
+                    saveWheelText(wheelText.slice(0, el.selectionStart) + clean + wheelText.slice(el.selectionEnd));
+                  }}
+                />
+              </details>
+              {wheelResults.length > 0 && (
+                <div className="sk-small">
+                  Đã trúng gần đây: {wheelResults.slice(0, 5).map((x) => x.name).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="sk-panel sk-lt-panel">
+            <div className="sk-panel-h">
+              <b>Chữ chèn</b>
+              <span className="sk-small">đè lên hình, phím tắt T</span>
+            </div>
+            <input
+              value={lt.l1}
+              placeholder="Dòng chính: tên tiết mục, tên đại biểu"
+              onChange={(e) => sendLt({ ...lt, l1: e.target.value })}
+            />
+            <input
+              value={lt.l2}
+              placeholder="Dòng phụ: chức danh, đơn vị (có thể bỏ trống)"
+              onChange={(e) => sendLt({ ...lt, l2: e.target.value })}
+            />
+            <div className="sk-stage-btns">
+              <button type="button" className={'sk-ctl' + (lt.show ? ' sk-ctl-on' : '')} onClick={toggleLt}>
+                {lt.show ? '✕ Ẩn chữ chèn' : 'Hiện chữ chèn'}
+              </button>
+              <button type="button" className="sk-ctl" onClick={fillLtFromRow}>
+                Lấy từ dòng đang chọn
+              </button>
+            </div>
           </div>
           <div className="sk-bg-row">
             <span className="sk-small">
@@ -693,7 +888,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               <input type="checkbox" checked={autoTake} onChange={(e) => setAutoTake(e.target.checked)} /> Bấm dòng là chiếu luôn
             </label>
           </div>
-          <div className="sk-small">Phím tắt: Enter chiếu · ↑ ↓ đổi dòng · B đen màn · L ảnh nền</div>
+          <div className="sk-small">Phím tắt: Enter chiếu · ↑ ↓ đổi dòng · B đen màn · L ảnh nền · T chữ chèn</div>
         </div>
 
         {/* ===== Nhạc nền ===== */}
@@ -884,8 +1079,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                               setData((d) => ({ ...d, active: i }));
                               // Bật "chiếu luôn": bấm nút nhạc của dòng cũng đưa hình của dòng lên màn lớn (lần đầu);
                               // các lần sau bấm lại thì tạm dừng/phát tiếp nhạc như cũ
-                              const alreadyLive = typeof live === 'object' && live !== null && live.id === r.media?.id;
-                              if (autoTake && r.media && !alreadyLive) take(r);
+                              const alreadyLive = typeof live === 'object' && live !== null && 'id' in live && live.id === r.media?.id;
+                              if (autoTake && (r.scene || (r.media && !alreadyLive))) take(r);
                               else playOrToggle(r.src);
                             }}
                             title={now?.src === r.src && canPause ? (playing ? 'Bấm để tạm dừng' : 'Bấm để phát tiếp') : r.src}
@@ -956,7 +1151,37 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             ×
                           </button>
                         </>
+                      ) : r.scene ? (
+                        <>
+                          <span className="sk-media-name">
+                            {r.scene.kind === 'countdown' ? `⏱ Đếm ngược ${mmss(r.scene.seconds)}${r.scene.label ? ' · ' + r.scene.label : ''}` : '🎡 Vòng quay may mắn'}
+                          </span>
+                          {r.scene.kind === 'countdown' && (
+                            <button
+                              type="button"
+                              className="sk-mini"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openSceneEdit(r);
+                              }}
+                            >
+                              Sửa
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="sk-mini"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRow(r.id, { scene: undefined });
+                            }}
+                            title="Gỡ khỏi dòng"
+                          >
+                            ×
+                          </button>
+                        </>
                       ) : (
+                        <>
                         <label className="sk-mini sk-file" title="Chọn file hoặc kéo thả file vào dòng này" onClick={(e) => e.stopPropagation()}>
                           + Gắn ảnh/video
                           <input
@@ -970,6 +1195,27 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             }}
                           />
                         </label>
+                        <button
+                          type="button"
+                          className="sk-mini"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openSceneEdit(r);
+                          }}
+                        >
+                          ⏱ Đếm ngược
+                        </button>
+                        <button
+                          type="button"
+                          className="sk-mini"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRow(r.id, { scene: { kind: 'wheel' } });
+                          }}
+                        >
+                          🎡 Vòng quay
+                        </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1007,6 +1253,58 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 
       {/* Lớp chắn khi kéo, để iframe không nuốt chuột */}
       {dragging && <div className="sk-shield" />}
+
+      {/* ===== Cài đồng hồ đếm ngược cho một dòng ===== */}
+      {sceneEdit && (
+        <div className="sk-modal" onClick={() => setSceneEdit(null)}>
+          <div className="sk-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="sk-dialog-h">
+              <b>⏱ Đồng hồ đếm ngược cho dòng này</b>
+              <button type="button" className="sk-x" onClick={() => setSceneEdit(null)}>
+                ×
+              </button>
+            </div>
+            <div className="sk-scene-form">
+              <label>
+                Thời gian đếm
+                <span className="sk-scene-time">
+                  <input type="number" min={0} max={999} value={sceneEdit.min} onChange={(e) => setSceneEdit({ ...sceneEdit, min: Math.max(0, parseInt(e.target.value, 10) || 0) })} /> phút
+                  <input type="number" min={0} max={59} value={sceneEdit.sec} onChange={(e) => setSceneEdit({ ...sceneEdit, sec: Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)) })} /> giây
+                </span>
+              </label>
+              <label>
+                Dòng chữ phía trên đồng hồ
+                <input value={sceneEdit.label} onChange={(e) => setSceneEdit({ ...sceneEdit, label: e.target.value })} placeholder="Chương trình sẽ bắt đầu sau" />
+              </label>
+              <label>
+                Chữ hiện khi hết giờ
+                <input value={sceneEdit.doneText} onChange={(e) => setSceneEdit({ ...sceneEdit, doneText: e.target.value })} placeholder="Bắt đầu!" />
+              </label>
+            </div>
+            <div className="sk-dialog-f">
+              <button type="button" className="sk-ghost" onClick={() => setSceneEdit(null)}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const seconds = sceneEdit.min * 60 + sceneEdit.sec;
+                  if (seconds <= 0) {
+                    flash('Hãy nhập thời gian lớn hơn 0.');
+                    return;
+                  }
+                  const prev = data.rows.find((x) => x.id === sceneEdit.rowId)?.media;
+                  if (prev) void delFiles([prev.id]);
+                  setRow(sceneEdit.rowId, { scene: { kind: 'countdown', seconds, label: sceneEdit.label.trim(), doneText: sceneEdit.doneText.trim() }, media: undefined });
+                  setSceneEdit(null);
+                }}
+              >
+                Lưu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ===== Hộp chọn nhạc cho một dòng ===== */}
       {pickRow && (
@@ -1158,9 +1456,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 }
 
 // Ô xem trước nhỏ: ảnh, khung hình đầu của video, nền đen hoặc logo
-function Thumb({ item, empty }: { item: LiveState; empty: string }) {
+function Thumb({ item, empty, cdSec }: { item: LiveState; empty: string; cdSec?: number }) {
   const [url, setUrl] = useState('');
-  const id = typeof item === 'object' && item ? item.id : '';
+  const id = typeof item === 'object' && item && 'id' in item ? item.id : '';
   useEffect(() => {
     let alive = true;
     let u = '';
@@ -1183,6 +1481,19 @@ function Thumb({ item, empty }: { item: LiveState; empty: string }) {
   if (item === 'black') return <div className="sk-th-black">Đen màn hình</div>;
   if (item === 'logo') return <div className="sk-th-logo">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.png" alt="" /></div>;
   if (!item) return <div className="sk-th-empty">{empty}</div>;
+  if (item.kind === 'scene') {
+    return item.scene.kind === 'countdown' ? (
+      <div className="sk-th-scene">
+        <span>⏱</span>
+        <b>{mmss(cdSec ?? item.scene.seconds)}</b>
+      </div>
+    ) : (
+      <div className="sk-th-scene">
+        <span>🎡</span>
+        <b>Vòng quay</b>
+      </div>
+    );
+  }
   if (!url) return <div className="sk-th-empty">Đang nạp...</div>;
   return item.kind === 'image' ? (
     // eslint-disable-next-line @next/next/no-img-element
@@ -1292,6 +1603,22 @@ const CSS = `
 .sk-ctl{background:#e2e8f0;color:#0f172a}
 .sk-ctl-on{background:#dcfce7 !important;color:#166534 !important}
 .sk-th-img.cover{object-fit:cover}
+.sk-th-scene{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#1d3a7a,#070b16 75%);color:#fff}
+.sk-th-scene span{font-size:1.4rem}
+.sk-th-scene b{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.sk-panel{display:grid;gap:8px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}
+.sk-panel-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.sk-cd-big{font-size:1.9rem;font-weight:800;font-variant-numeric:tabular-nums;color:#155eef}
+.sk-cd-big.done{color:#dc2626}
+.sk-winner{padding:10px;border-radius:8px;background:#fef9c3;display:grid;gap:8px}
+.sk-wheel-list summary{cursor:pointer;font-size:.88rem;color:#334155}
+.sk-wheel-list textarea{width:100%;margin-top:6px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:.88rem}
+.sk-lt-panel input{width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:.92rem}
+.sk-scene-form{display:grid;gap:12px}
+.sk-scene-form label{display:grid;gap:5px;font-size:.9rem;color:#334155}
+.sk-scene-form input{padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:.95rem}
+.sk-scene-time{display:flex;gap:8px;align-items:center}
+.sk-scene-time input{width:80px}
 .sk-open-main{background:#155eef !important;color:#fff !important;border:0 !important;font-weight:600}
 .sk-stage-opts{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:#334155}
 .sk-media{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 6px}

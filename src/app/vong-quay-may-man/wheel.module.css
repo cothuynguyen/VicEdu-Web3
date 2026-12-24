@@ -420,3 +420,12 @@
 }
 
 .promo p { margin-bottom: 16px; }
+
+/* Bản nhúng trong màn chiếu sự kiện: chỉ giữ tiêu đề và vòng quay, điều khiển từ bảng điều khiển */
+.embed { min-height: 0; background: radial-gradient(circle at 50% 30%, #1d3a7a, #070b16 75%); }
+.embed .bar,
+.embed .spin,
+.embed .hint,
+.embed .music,
+.embed .modalActions { display: none; }
+.app.embed .title { color: #fff; font-size: clamp(1.6rem, 4vw, 3.4rem); }

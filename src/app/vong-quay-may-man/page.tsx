@@ -13,12 +13,15 @@ export const metadata: Metadata = {
   openGraph: { title, description, url: '/vong-quay-may-man', siteName: 'VicEdu', locale: 'vi_VN', type: 'website' },
 };
 
-export default function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ chieu?: string }> }) {
+  // ?chieu=1: bản nhúng trong màn chiếu sự kiện (chỉ vòng quay, không có danh sách và phần hướng dẫn)
+  const embed = (await searchParams).chieu === '1';
   return (
     <>
       {/* Trang công cụ dùng thanh đầu trang riêng: ẩn menu và chân trang chung của website. */}
       <style>{'body > header.header, body > footer.footer { display: none; } body > main { padding-top: 0 !important; }'}</style>
-      <LuckyWheel />
+      <LuckyWheel embed={embed} />
+      {!embed && (
       <section className={styles.info}>
         <h2>Cách dùng</h2>
         <ol>
@@ -47,6 +50,7 @@ export default function Page() {
           <Link href="/" className="btn btn-primary">Tìm hiểu về VicEdu</Link>
         </div>
       </section>
+      )}
     </>
   );
 }
