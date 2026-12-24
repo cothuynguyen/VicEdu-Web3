@@ -81,12 +81,6 @@ export default function RootLayout({
                   <li><Link href="/vong-quay-may-man">Vòng quay may mắn</Link></li>
                   <li><Link href="/luyen-viet">Luyện viết chữ đẹp</Link></li>
                 </ul>
-                <h3 className="footer-title" style={{ marginTop: '1.5rem' }}>Review từng cơ sở</h3>
-                <ul className="footer-links">
-                  {BRANCHES.map((b) => (
-                    <li key={b.slug}><Link href={`/bai-viet/${b.slug}`}>{b.anchor}</Link></li>
-                  ))}
-                </ul>
               </div>
               <div>
                 <h3 className="footer-title">Liên hệ</h3>
@@ -98,6 +92,14 @@ export default function RootLayout({
                 </ul>
               </div>
             </div>
+            <nav className="footer-reviews" aria-label="Review từng cơ sở">
+              <h3 className="footer-title">Review từng cơ sở</h3>
+              <ul className="footer-links footer-reviews-list">
+                {BRANCHES.map((b) => (
+                  <li key={b.slug}><Link href={`/bai-viet/${b.slug}`}>{b.anchor}</Link></li>
+                ))}
+              </ul>
+            </nav>
             <div className="footer-bottom">
               <p>&copy; {new Date().getFullYear()} Hệ thống Anh ngữ & Kỹ năng sống VicEdu. All rights reserved.</p>
             </div>

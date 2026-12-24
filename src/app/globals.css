@@ -265,6 +265,28 @@ a:hover {
   color: white;
 }
 
+.footer-reviews {
+  margin-bottom: 40px;
+  padding-top: 30px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.footer-reviews .footer-title {
+  margin-bottom: 1rem;
+}
+
+.footer-reviews-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 0;
+  padding: 0;
+}
+
+.footer-reviews-list li {
+  margin-bottom: 0;
+}
+
 .footer-bottom {
   text-align: center;
   padding-top: 30px;
@@ -361,6 +383,8 @@ a:hover {
   /* Footer */
   .footer-grid { grid-template-columns: 1fr; text-align: center; }
   .footer-grid .logo { justify-content: center; }
+  .footer-reviews { text-align: center; }
+  .footer-reviews-list { flex-direction: column; align-items: center; }
   
   /* Layout adjustments */
   .section { padding: 40px 0; }
