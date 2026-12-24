@@ -186,6 +186,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const dataRef = useRef(data);
   dataRef.current = data;
   const [screenOn, setScreenOn] = useState(false);
+  const aliveRef = useRef(0);
+  const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
   const [live, setLive] = useState<LiveState>('logo');
   const [fade, setFade] = useState(true);
   const [autoTake, setAutoTake] = useState(false);
@@ -325,19 +327,26 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     const ch = new BroadcastChannel(CHANNEL_NAME);
     chRef.current = ch;
     ch.onmessage = (e: MessageEvent<ScreenMsg>) => {
-      if (e.data?.t === 'hello') {
+      const m = e.data;
+      if (m?.t === 'hello') {
+        aliveRef.current = Date.now();
         setScreenOn(true);
         // Màn chiếu vừa mở hoặc tải lại: gửi lại hình đang chiếu (chưa có gì thì hiện ảnh nền)
         if (!lastMsgRef.current) lastMsgRef.current = { t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current };
         ch.postMessage(lastMsgRef.current);
+      } else if (m?.t === 'alive') {
+        aliveRef.current = Date.now();
+        setScreenOn(true);
+      } else if (m?.t === 'vstate') {
+        setVPlaying(m.playing);
       }
     };
+    // Hỏi thăm màn chiếu mỗi 2 giây: có trả lời thì "Đã kết nối", im quá 5 giây thì coi như đã đóng
     const iv = window.setInterval(() => {
-      if (winRef.current && winRef.current.closed) {
-        winRef.current = null;
-        setScreenOn(false);
-      }
-    }, 1000);
+      ch.postMessage({ t: 'ping' } satisfies ScreenMsg);
+      if (Date.now() - aliveRef.current > 5000) setScreenOn(false);
+    }, 2000);
+    ch.postMessage({ t: 'ping' } satisfies ScreenMsg);
     return () => {
       window.clearInterval(iv);
       ch.close();
@@ -357,6 +366,31 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       return;
     }
     winRef.current = w;
+    // Nếu máy có màn hình thứ hai (TV/máy chiếu) và Chrome cho phép, đưa cửa sổ sang đó luôn
+    type Scr = { isPrimary: boolean; availLeft: number; availTop: number; availWidth: number; availHeight: number };
+    const gsd = (window as unknown as { getScreenDetails?: () => Promise<{ screens: Scr[] }> }).getScreenDetails;
+    if (gsd) {
+      void gsd
+        .call(window)
+        .then((det) => {
+          const ext = det.screens.find((x) => !x.isPrimary);
+          if (ext && !w.closed) {
+            w.moveTo(ext.availLeft, ext.availTop);
+            w.resizeTo(ext.availWidth, ext.availHeight);
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  const resync = () => {
+    if (lastMsgRef.current) {
+      const m = lastMsgRef.current;
+      send(m.t === 'show' || m.t === 'black' || m.t === 'logo' ? { ...m, fade: false, seq: ++seqRef.current } : m);
+    } else {
+      send({ t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current });
+    }
+    flash('Đã gửi lại hình đang chiếu cho màn chiếu.');
   };
 
   const showSpecial = (kind: 'black' | 'logo') => {
@@ -402,6 +436,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     if (r.media) {
       send({ t: 'show', media: r.media, fade, seq: ++seqRef.current });
       setLive(r.media);
+      if (r.media.kind === 'video') setVPlaying(true);
       if (r.media.kind === 'video' && r.media.audio === 'video') {
         setNow(null); // lấy tiếng từ video thì tắt nhạc nền để khỏi chồng tiếng
         return;
@@ -581,10 +616,16 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         <div className="sk-stage">
           <div className="sk-stage-bar">
             <b>Màn chiếu</b>
-            <span className={'sk-status' + (screenOn ? ' on' : '')}>{screenOn ? '● Đã kết nối' : '○ Chưa mở'}</span>
-            <button type="button" className="sk-mini sk-open" onClick={openScreen}>
-              {screenOn ? 'Mở lại màn chiếu' : 'Mở màn chiếu'}
-            </button>
+            <span className={'sk-status' + (screenOn ? ' on' : '')}>{screenOn ? '● Màn chiếu đang mở và đã kết nối' : '○ Chưa mở màn chiếu'}</span>
+            {screenOn ? (
+              <button type="button" className="sk-mini sk-open" onClick={resync} title="Dùng khi màn chiếu hiện sai hình hoặc không đổi hình: gửi lại hình đang chiếu">
+                ↻ Gửi lại hình
+              </button>
+            ) : (
+              <button type="button" className="sk-mini sk-open sk-open-main" onClick={openScreen}>
+                Mở màn chiếu
+              </button>
+            )}
           </div>
           <div className="sk-pv-grid">
             <div>
@@ -612,14 +653,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             </button>
             {typeof live === 'object' && live && live.kind === 'video' && (
               <>
-                <button type="button" className="sk-ctl" onClick={() => send({ t: 'vctl', a: 'pause' })}>
-                  ⏸ Tạm dừng video
-                </button>
-                <button type="button" className="sk-ctl" onClick={() => send({ t: 'vctl', a: 'play' })}>
-                  ▶ Tiếp
+                <button type="button" className={'sk-ctl' + (vPlaying ? '' : ' sk-ctl-on')} onClick={() => send({ t: 'vctl', a: vPlaying ? 'pause' : 'play' })}>
+                  {vPlaying ? '⏸ Tạm dừng video' : '▶ Phát tiếp video'}
                 </button>
                 <button type="button" className="sk-ctl" onClick={() => send({ t: 'vctl', a: 'restart' })}>
-                  ↺ Từ đầu
+                  ↺ Chiếu lại từ đầu
                 </button>
               </>
             )}
@@ -897,6 +935,15 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                               <option value="music">Tiếng: lấy nhạc nền</option>
                             </select>
                           )}
+                          <select
+                            value={r.media.fit || 'contain'}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setRow(r.id, { media: { ...r.media!, fit: e.target.value as 'contain' | 'cover' } })}
+                            title="Vừa khung: thấy đủ hình, có thể có viền đen. Phủ kín: lấp đầy màn hình nhưng có thể bị cắt mép"
+                          >
+                            <option value="contain">Hiển thị: vừa khung</option>
+                            <option value="cover">Hiển thị: phủ kín màn</option>
+                          </select>
                           <button
                             type="button"
                             className="sk-mini"
@@ -1139,9 +1186,9 @@ function Thumb({ item, empty }: { item: LiveState; empty: string }) {
   if (!url) return <div className="sk-th-empty">Đang nạp...</div>;
   return item.kind === 'image' ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={url} alt="" className="sk-th-img" />
+    <img src={url} alt="" className={'sk-th-img' + (item.fit === 'cover' ? ' cover' : '')} />
   ) : (
-    <video src={url + '#t=0.1'} muted preload="metadata" className="sk-th-img" />
+    <video src={url + '#t=0.1'} muted preload="metadata" className={'sk-th-img' + (item.fit === 'cover' ? ' cover' : '')} />
   );
 }
 
@@ -1243,6 +1290,9 @@ const CSS = `
 .sk-take{background:#dc2626;color:#fff}
 .sk-take:disabled{opacity:.4;cursor:default}
 .sk-ctl{background:#e2e8f0;color:#0f172a}
+.sk-ctl-on{background:#dcfce7 !important;color:#166534 !important}
+.sk-th-img.cover{object-fit:cover}
+.sk-open-main{background:#155eef !important;color:#fff !important;border:0 !important;font-weight:600}
 .sk-stage-opts{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:#334155}
 .sk-media{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 6px}
 .sk-media-name{font-size:.8rem;color:#334155;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

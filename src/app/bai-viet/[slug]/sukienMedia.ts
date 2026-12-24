@@ -9,6 +9,8 @@ export type MediaRef = {
   kind: 'image' | 'video';
   // Với video: lấy tiếng từ chính video hay từ nhạc nền
   audio: 'video' | 'music';
+  // Cách đặt hình lên màn: vừa khung (thấy đủ, có thể có viền đen) hoặc phủ kín (lấp đầy, có thể bị cắt)
+  fit?: 'contain' | 'cover';
 };
 
 export type ScreenMsg =
@@ -16,7 +18,10 @@ export type ScreenMsg =
   | { t: 'black'; fade: boolean; seq: number }
   | { t: 'logo'; fade: boolean; seq: number; bg?: MediaRef | null } // bg: ảnh nền riêng của sự kiện (nếu có)
   | { t: 'vctl'; a: 'play' | 'pause' | 'restart' }
-  | { t: 'hello' };
+  | { t: 'hello' } // màn chiếu vừa mở
+  | { t: 'ping' } // điều khiển hỏi "màn chiếu còn đó không"
+  | { t: 'alive' } // màn chiếu trả lời "còn"
+  | { t: 'vstate'; playing: boolean }; // màn chiếu báo video đang chạy hay đang dừng
 
 const DB_NAME = 'vicedu-sukien-media';
 const STORE = 'files';
