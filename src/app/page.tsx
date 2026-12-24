@@ -89,14 +89,14 @@ export default function Home() {
           <p style={{ color: 'var(--text-muted)', margin: '0 auto 40px', maxWidth: '640px' }}>
             Xem địa chỉ, chương trình học, học phí và đánh giá thực tế của phụ huynh tại cơ sở gần bạn nhất.
           </p>
-          <div className="features-grid">
+          <div className="branch-grid">
             {BRANCHES.map((b) => (
-              <Link key={b.slug} href={`/bai-viet/${b.slug}`} className="glass-panel feature-card" style={{ padding: '30px 24px', textAlign: 'center', display: 'block', color: 'inherit' }}>
+              <Link key={b.slug} href={`/bai-viet/${b.slug}`} className="glass-panel feature-card" style={{ padding: '30px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', color: 'inherit' }}>
                 <h3 style={{ fontSize: '1.2rem', marginBottom: '10px' }}>{b.name}</h3>
                 <p style={{ color: 'var(--text-muted)', marginBottom: '14px', fontSize: '0.95rem' }}>
                   {b.streetAddress}, {b.addressLocality}, {b.addressRegion}
                 </p>
-                <span style={{ color: 'var(--primary)', fontWeight: 600 }}>Xem review {b.anchor.replace('Trung tâm tiếng Anh ', '')} →</span>
+                <span style={{ color: 'var(--primary)', fontWeight: 600, marginTop: 'auto' }}>Xem review {b.anchor.replace('Trung tâm tiếng Anh ', '')} →</span>
               </Link>
             ))}
           </div>
