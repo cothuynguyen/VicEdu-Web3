@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import ViewCounter from './ViewCounter';
+import SuKienConsole, { type Song } from './SuKienConsole';
 import { isValidPreview, createPreviewClient } from '@/lib/preview';
 import { BRANCHES, branchBySlug } from '@/lib/branches';
 import { SITE_URL } from '@/lib/site';
@@ -11,6 +12,39 @@ import { SITE_URL } from '@/lib/site';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+// Bài dùng giao diện chia đôi "nhạc + Timeline" thay cho bố cục bài viết thường
+const EVENT_CONSOLE_SLUGS = ['nhac-nen-su-kien-'];
+
+// Lấy kho nhạc từ nội dung bài: tên bài (chữ đậm) đứng trước, link ở đoạn sau
+function parseSongs(html: string): Song[] {
+  const songs: Song[] = [];
+  let lastTitle = '';
+  let sameTitle = 0;
+  for (const m of html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const inner = m[1];
+    const link = inner.match(/href="([^"]+)"/i);
+    if (link) {
+      const url = link[1].replace(/&amp;/g, '&');
+      sameTitle += 1;
+      const base = lastTitle || 'Bài nhạc';
+      songs.push({ title: sameTitle > 1 ? `${base} (${sameTitle})` : base, url });
+    } else {
+      const t = inner
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (t) {
+        lastTitle = t;
+        sameTitle = 0;
+      }
+    }
+  }
+  return songs;
+}
 
 type PageProps = {
   params: Promise<{ slug: string }>,
@@ -152,6 +186,9 @@ export default async function ArticleDetailPage(props: PageProps) {
           👁️ Chế độ XEM TRƯỚC: {article.status === 'published' ? 'bài đã xuất bản' : 'bài NHÁP, khách chưa xem được'} · Link hết hạn sau 1 giờ
         </div>
       )}
+      {EVENT_CONSOLE_SLUGS.includes(article.slug) ? (
+        <SuKienConsole title={article.title} songs={parseSongs(article.content || '')} />
+      ) : (
       <div className="container" style={{ padding: '60px 20px', maxWidth: '800px', margin: '0 auto' }}>
 
         {/* Breadcrumb / Nút quay lại */}
@@ -270,6 +307,7 @@ export default async function ArticleDetailPage(props: PageProps) {
           .article-content strong, .article-content b { font-weight: 700; color: #111827; }
         `}} />
       </div>
+      )}
     </>
   );
 }
