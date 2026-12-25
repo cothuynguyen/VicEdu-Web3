@@ -811,12 +811,6 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       active: d.active === idx ? -1 : d.active > idx ? d.active - 1 : d.active,
     }));
   };
-  const clearAll = () => {
-    if (window.confirm('Xóa toàn bộ Timeline (và ảnh/video đã gắn) đang lưu trên máy này?')) {
-      gcMedia(data.rows);
-      setData({ meta: '', rows: [], active: -1 });
-    }
-  };
 
   // ----- Lưu / mở cả sự kiện thành một file .vicevent (sao lưu, chuyển sang máy khác) -----
   useEffect(() => {
@@ -1313,11 +1307,6 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 }}
               />
             </label>
-            {data.rows.length > 0 && (
-              <button type="button" className="sk-ghost" onClick={clearAll}>
-                Xóa
-              </button>
-            )}
           </span>
         </div>
         {usedText && (
