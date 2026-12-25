@@ -123,6 +123,13 @@ export default function SuKienScreen() {
 
   useEffect(() => {
     document.title = 'Màn chiếu sự kiện - VicEdu';
+    // Trang có đầu trang/chân trang phía sau màn chiếu nên trình duyệt hiện thanh cuộn bên phải: tắt hẳn ở cửa sổ này
+    const html = document.documentElement;
+    const prevHtml = html.style.overflow;
+    const prevBody = document.body.style.overflow;
+    html.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    window.scrollTo(0, 0);
     const ch = new BroadcastChannel(CHANNEL_NAME);
     chRef.current = ch;
 
@@ -241,6 +248,8 @@ export default function SuKienScreen() {
     return () => {
       ch.close();
       chRef.current = null;
+      html.style.overflow = prevHtml;
+      document.body.style.overflow = prevBody;
       window.removeEventListener('message', onYt);
       document.removeEventListener('fullscreenchange', onFs);
       document.removeEventListener('keydown', onKey);
@@ -264,7 +273,7 @@ export default function SuKienScreen() {
   return (
     <div className="ks-root" onDoubleClick={() => !document.fullscreenElement && void goFullscreen()}>
       {layers.map((l) => (
-        <div key={l.key} className={'ks-layer' + (l.fade ? ' fade' : '') + (l.kind === 'canva' ? ' ks-left' : '')}>
+        <div key={l.key} className={'ks-layer' + (l.fade ? ' fade' : '')}>
           {l.kind === 'black' && <div className="ks-black" />}
           {l.kind === 'logo' && (
             <div className="ks-logo">
@@ -278,7 +287,6 @@ export default function SuKienScreen() {
           {l.kind === 'canva' && l.scene?.kind === 'canva' && (
             <iframe
               className="ks-media ks-wheel"
-              style={{ width: 'calc(100% + 24px)', flex: '0 0 auto' }} /* kéo rộng hơn màn rồi cắt mép phải để giấu thanh cuộn của Canva */
               src={l.scene.url}
               title="Canva"
               allow="autoplay; fullscreen"
@@ -356,7 +364,6 @@ const noopReport = () => {};
 const SCREEN_CSS = `
 .ks-root{position:fixed;inset:0;z-index:9999;background:#000;overflow:hidden;cursor:none}
 .ks-layer{position:absolute;inset:0;background:#000;display:flex;align-items:center;justify-content:center}
-.ks-layer.ks-left{justify-content:flex-start}
 .ks-layer.fade{animation:ksFade .7s ease both}
 @keyframes ksFade{from{opacity:0}to{opacity:1}}
 .ks-media{width:100%;height:100%;object-fit:contain;display:block;background:#000}
