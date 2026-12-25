@@ -654,7 +654,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       void delFiles([localIdOf(old.src)]);
       localUrls.delete(localIdOf(old.src));
     }
-    setRow(rowId, { src: LOCAL_PREFIX + id, audioName: file.name });
+    setRow(rowId, { src: LOCAL_PREFIX + id, audioName: file.name, ytShow: undefined });
     flash('Đã gắn file nhạc: ' + file.name);
     return true;
   };
@@ -1542,7 +1542,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             }}
                             title={now?.src === r.src && canPause ? (playing ? 'Bấm để tạm dừng' : 'Bấm để phát tiếp') : r.src}
                           >
-                            {now?.src === r.src && playing ? '⏸' : '▶'} {labelOf(r.src)}
+                            {now?.src === r.src && playing ? '⏸' : '▶'} {r.ytShow && isYoutube(r.src) ? '🎤 ' : ''}{labelOf(r.src)}
                           </button>
                           <button
                             type="button"
@@ -1555,10 +1555,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                           >
                             Đổi
                           </button>
-                          {isYoutube(r.src) && (
-                            <label className="sk-ytchk" onClick={(e) => e.stopPropagation()} title="Dùng cho bài karaoke: video (hình và lời) lên màn chiếu, tiếng cũng ra màn chiếu">
-                              <input type="checkbox" checked={!!r.ytShow} onChange={(e) => setRow(r.id, { ytShow: e.target.checked ? true : undefined })} /> 📺 Chiếu hình video lên màn chiếu
-                            </label>
+                          {r.ytShow && isYoutube(r.src) && (
+                            <span className="sk-ytchk" onClick={(e) => e.stopPropagation()} title="Karaoke: video (hình và lời) chạy trên màn chiếu, tiếng cũng ra màn chiếu">
+                              🎤 Karaoke: video lên màn chiếu
+                              <button type="button" className="sk-mini" onClick={() => setRow(r.id, { ytShow: undefined })} title="Đổi lại thành nhạc thường (chỉ phát tiếng)">
+                                ×
+                              </button>
+                            </span>
                           )}
                         </>
                       ) : (
@@ -1789,7 +1792,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               <summary>🎵 Nhạc, ảnh, video, slide</summary>
               <div className="sk-help-body">
                 <p><b>Nhạc.</b> Bấm <b>+ Gắn nhạc</b>, chọn một bài trong danh sách “Nhạc nền sự kiện” bên dưới, hoặc dán link YouTube, Google Drive, link mp3 trên mạng, hoặc bấm <b>Chọn file nhạc từ máy</b> (mp3, wav, m4a...). File nhạc từ máy được lưu trong trình duyệt, chạy được cả khi mất mạng. Bấm nút ▶ của dòng để phát, bấm lại để tạm dừng hoặc phát tiếp. Nhạc từ Google Drive không tạm dừng được.</p>
-                <p><b>Karaoke / video YouTube lên màn chiếu.</b> Dòng nào có link YouTube sẽ hiện ô <b>📺 Chiếu hình video lên màn chiếu</b>. Tích ô này một lần ở bước chuẩn bị, sau đó bấm ▶ (hoặc bấm dòng) là video, cả hình lẫn tiếng, chạy trên màn chiếu để mọi người cùng hát; bảng điều khiển không phát tiếng nữa. Tạm dừng, phát tiếp bằng nút ở khung nhạc. Lỡ quên tích thì bấm <b>📺 Chiếu hình lên màn chiếu</b> ngay trong lúc phát (bài chạy lại từ đầu); muốn về chỉ phát tiếng ở laptop thì bấm <b>🔈 Chỉ phát tiếng ở laptop</b>. Cần có mạng, một số video bị chủ kênh chặn chiếu ở trang khác (khi đó trang báo lỗi, hãy đổi link), và nên thử trước giờ diễn vì YouTube có thể chen quảng cáo.</p>
+                <p><b>Karaoke (video YouTube lên màn chiếu).</b> Bấm <b>+ Gắn nhạc</b>, dán link YouTube của bài karaoke vào ô link rồi bấm <b>🎤 Dùng làm karaoke</b> (thay vì “Dùng link”). Dòng đó có nhãn <b>🎤 Karaoke</b>; khi bấm ▶ (hoặc bấm dòng), video chạy trên màn chiếu, cả hình, lời và tiếng, để mọi người cùng hát; bảng điều khiển không phát tiếng nữa. Tạm dừng, phát tiếp bằng nút ở khung nhạc; bấm × cạnh nhãn để đổi lại thành nhạc thường. Lỡ gắn nhầm loại thì bấm <b>📺 Chiếu hình lên màn chiếu</b> hoặc <b>🔈 Chỉ phát tiếng ở laptop</b> ngay trong lúc phát (bài chạy lại từ đầu). Cần có mạng, một số video bị chủ kênh chặn chiếu ở trang khác (khi đó trang báo đỏ, hãy đổi link), và nên thử trước giờ diễn vì YouTube có thể chen quảng cáo.</p>
                 <p><b>Ảnh và video.</b> Bấm <b>+ Ảnh/video/slide</b> hoặc kéo thả file thẳng vào dòng. Mỗi dòng chiếu được một ảnh hoặc một video. Với video, ô chọn cho phép <i>lấy tiếng từ video</i> (nhạc nền sẽ tắt) hoặc <i>lấy nhạc nền</i> (video chiếu không tiếng).</p>
                 <p><b>Vừa khung hay phủ kín.</b> Ô “Hiển thị” cho chọn: <i>vừa khung</i> thấy đủ hình nhưng có thể có viền đen; <i>phủ kín màn</i> lấp đầy TV nhưng có thể bị cắt mép. Video quay dọc trên TV ngang nên dùng “phủ kín” hoặc chấp nhận viền đen hai bên.</p>
                 <p><b>Slide PDF.</b> Xuất bài trình chiếu từ Canva hoặc PowerPoint thành PDF, rồi gắn như một ảnh. Trang tự chuyển mỗi trang thành một hình (có thể mất vài giây nếu nhiều trang). Khi chiếu, bấm <kbd>→</kbd> hoặc <kbd>PageDown</kbd> để sang trang sau, <kbd>←</kbd> hoặc <kbd>PageUp</kbd> để lùi. Bút bấm slide thường dùng được. Giới hạn 150 trang mỗi file.</p>
@@ -1971,7 +1974,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                   className={'sk-song' + (pickRow.src === s.url ? ' on' : '')}
                   onClick={() => {
                     if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
-                    setRow(pickRow.id, { src: s.url, audioName: undefined });
+                    setRow(pickRow.id, { src: s.url, audioName: undefined, ytShow: undefined });
                     setPick(null);
                   }}
                 >
@@ -2004,13 +2007,32 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                   return;
                 }
                 if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
-                setRow(pickRow.id, { src: u, audioName: undefined });
+                setRow(pickRow.id, { src: u, audioName: undefined, ytShow: undefined });
                 setPick(null);
               }}
             >
               <input value={pickUrl} onChange={(e) => setPickUrl(e.target.value)} placeholder="Hoặc dán link ngoài (YouTube, Google Drive, mp3...)" />
               <button type="submit" disabled={!pickUrl.trim()}>
                 Dùng link
+              </button>
+              <button
+                type="button"
+                className="sk-karaoke-btn"
+                disabled={!pickUrl.trim()}
+                title="Dành cho bài karaoke: video YouTube (hình và lời) chiếu lên màn chiếu, tiếng cũng ra màn chiếu"
+                onClick={() => {
+                  const u = pickUrl.trim();
+                  if (!u) return;
+                  if (!ytIdOf(u)) {
+                    flash('Karaoke cần link YouTube (dạng youtu.be/... hoặc youtube.com/watch?v=...).');
+                    return;
+                  }
+                  if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
+                  setRow(pickRow.id, { src: u, audioName: undefined, ytShow: true });
+                  setPick(null);
+                }}
+              >
+                🎤 Dùng làm karaoke
               </button>
             </form>
             {pickRow.src && (
@@ -2019,7 +2041,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 className="sk-ghost sk-remove"
                 onClick={() => {
                   if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
-                  setRow(pickRow.id, { src: '', audioName: undefined });
+                  setRow(pickRow.id, { src: '', audioName: undefined, ytShow: undefined });
                   setPick(null);
                 }}
               >
@@ -2212,7 +2234,8 @@ const CSS = `
 .sk-song:hover{background:#eff6ff;border-color:#93c5fd}
 .sk-song.on{background:#dbeafe;border-color:#155eef;font-weight:600}
 .sk-song-ic{flex:0 0 22px;color:#155eef;text-align:center}
-.sk-free{display:flex;gap:8px;margin-top:auto;padding-top:8px}
+.sk-free{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:8px}
+.sk-free input{flex:1 1 100%}
 .sk-free input{flex:1;min-width:0;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:.92rem}
 .sk-free button,.sk-toolbar button,.sk-empty button,.sk-dialog-f button,.sk-addrow{padding:8px 14px;border:0;border-radius:8px;background:#155eef;color:#fff;font-weight:600;cursor:pointer;font-size:.92rem}
 .sk-free button:disabled{opacity:.45;cursor:default}
@@ -2249,7 +2272,9 @@ const CSS = `
 .sk-music-btns{display:flex;gap:6px;flex-wrap:wrap;padding:0 6px 2px}
 .sk-alert{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:300;background:#b91c1c;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;gap:14px;align-items:flex-start;max-width:min(720px,92vw);font-weight:700;line-height:1.4}
 .sk-alert button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:8px;cursor:pointer;font-size:1.1rem;padding:0 9px;flex:0 0 auto}
-.sk-ytchk{display:flex;gap:5px;align-items:center;width:100%;font-size:.8rem;color:#334155;cursor:pointer}
+.sk-ytchk{display:flex;gap:6px;align-items:center;width:100%;font-size:.8rem;color:#9a3412;font-weight:600}
+.sk-karaoke-btn{background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:600}
+.sk-karaoke-btn:disabled{opacity:.5;cursor:not-allowed}
 .sk-play{border:0;border-radius:8px;background:#dcfce7;color:#166534;font-weight:600;cursor:pointer;padding:5px 10px;font-size:.85rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-play:hover{background:#bbf7d0}
 .sk-mini{border:1px dashed #94a3b8;border-radius:8px;background:#fff;color:#334155;cursor:pointer;padding:4px 9px;font-size:.82rem}

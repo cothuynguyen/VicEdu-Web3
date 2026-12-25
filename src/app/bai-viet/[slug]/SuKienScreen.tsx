@@ -264,7 +264,7 @@ export default function SuKienScreen() {
   return (
     <div className="ks-root" onDoubleClick={() => !document.fullscreenElement && void goFullscreen()}>
       {layers.map((l) => (
-        <div key={l.key} className={'ks-layer' + (l.fade ? ' fade' : '')}>
+        <div key={l.key} className={'ks-layer' + (l.fade ? ' fade' : '') + (l.kind === 'canva' ? ' ks-left' : '')}>
           {l.kind === 'black' && <div className="ks-black" />}
           {l.kind === 'logo' && (
             <div className="ks-logo">
@@ -278,6 +278,7 @@ export default function SuKienScreen() {
           {l.kind === 'canva' && l.scene?.kind === 'canva' && (
             <iframe
               className="ks-media ks-wheel"
+              style={{ width: 'calc(100% + 24px)', flex: '0 0 auto' }} /* kéo rộng hơn màn rồi cắt mép phải để giấu thanh cuộn của Canva */
               src={l.scene.url}
               title="Canva"
               allow="autoplay; fullscreen"
@@ -355,6 +356,7 @@ const noopReport = () => {};
 const SCREEN_CSS = `
 .ks-root{position:fixed;inset:0;z-index:9999;background:#000;overflow:hidden;cursor:none}
 .ks-layer{position:absolute;inset:0;background:#000;display:flex;align-items:center;justify-content:center}
+.ks-layer.ks-left{justify-content:flex-start}
 .ks-layer.fade{animation:ksFade .7s ease both}
 @keyframes ksFade{from{opacity:0}to{opacity:1}}
 .ks-media{width:100%;height:100%;object-fit:contain;display:block;background:#000}
