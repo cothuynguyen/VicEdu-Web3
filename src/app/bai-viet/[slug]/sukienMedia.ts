@@ -62,6 +62,7 @@ export type ScreenMsg =
   | { t: 'vstate'; playing: boolean } // màn chiếu báo video đang chạy hay đang dừng
   | { t: 'yt'; id: string; fade: boolean; seq: number } // chiếu video YouTube (id 11 ký tự) lên màn chiếu, tiếng cũng ra màn chiếu
   | { t: 'yctl'; a: 'play' | 'pause' } // tạm dừng / phát tiếp video YouTube trên màn chiếu
+  | { t: 'yack'; seq: number } // màn chiếu xác nhận đã nhận lệnh chiếu video YouTube (để biết cửa sổ màn chiếu không phải bản cũ)
   | { t: 'ystate'; playing: boolean; err?: boolean }; // màn chiếu báo video YouTube đang chạy / dừng / bị chặn nhúng
 
 const DB_NAME = 'vicedu-sukien-media';

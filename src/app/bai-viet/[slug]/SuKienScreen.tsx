@@ -181,6 +181,7 @@ export default function SuKienScreen() {
         if (m.seq === lastSeq.current) return;
         lastSeq.current = m.seq;
         push({ key: m.seq, kind: 'yt', ytId: m.id, fade: m.fade });
+        ch.postMessage({ t: 'yack', seq: m.seq } satisfies ScreenMsg);
       } else if (m.t === 'yctl') {
         ytFrameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: m.a === 'pause' ? 'pauseVideo' : 'playVideo', args: '' }), 'https://www.youtube.com');
       } else if (m.t === 'cd') {

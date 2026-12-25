@@ -305,6 +305,16 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }, [data.active]);
 
+  // Cảnh báo nổi bật (đỏ, ở giữa phía trên, hiện lâu) cho việc quan trọng khi đang diễn
+  const [alertMsg, setAlertMsg] = useState('');
+  const alertTimer = useRef<number | undefined>(undefined);
+  const warn = useCallback((t: string) => {
+    setAlertMsg(t);
+    window.clearTimeout(alertTimer.current);
+    alertTimer.current = window.setTimeout(() => setAlertMsg(''), 20000);
+  }, []);
+  const ytAckRef = useRef(0);
+  const prevScreenOn = useRef(false);
   const flash = useCallback((t: string) => {
     setMsg(t);
     window.setTimeout(() => setMsg(''), 4000);
@@ -425,10 +435,12 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         setScreenOn(true);
       } else if (m?.t === 'vstate') {
         setVPlaying(m.playing);
+      } else if (m?.t === 'yack') {
+        ytAckRef.current = Math.max(ytAckRef.current, m.seq);
       } else if (m?.t === 'ystate') {
         if (!ytScreenRef.current) return;
         setPlaying(m.playing);
-        if (m.err) flash('Video này không chiếu được trên màn chiếu (chủ kênh chặn nhúng hoặc link hỏng). Hãy đổi link khác, hoặc bấm "Chỉ phát tiếng ở laptop".');
+        if (m.err) warn('Video này không chiếu được trên màn chiếu (chủ kênh chặn nhúng hoặc link hỏng). Hãy đổi link khác, hoặc bấm "Chỉ phát tiếng ở laptop".');
       }
     };
     // Hỏi thăm màn chiếu mỗi 2 giây: có trả lời thì "Đã kết nối", im quá 5 giây thì coi như đã đóng
@@ -443,6 +455,12 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       chRef.current = null;
     };
   }, []);
+
+  // Màn chiếu đang kết nối mà tự mất (đóng nhầm cửa sổ, treo...): báo to ngay
+  useEffect(() => {
+    if (prevScreenOn.current && !screenOn) warn('MẤT KẾT NỐI VỚI MÀN CHIẾU. Cửa sổ màn chiếu có thể đã bị đóng. Bấm "Mở màn chiếu" để mở lại, rồi "↻ Gửi lại hình".');
+    prevScreenOn.current = screenOn;
+  }, [screenOn, warn]);
 
   const send = useCallback((m: ScreenMsg) => {
     if (m.t === 'show' || m.t === 'black' || m.t === 'logo' || m.t === 'scene' || m.t === 'yt') lastMsgRef.current = m;
@@ -503,11 +521,22 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     const id = ytIdOf(src);
     if (!id) return;
     if (!screenOn) {
-      flash('Chưa mở màn chiếu nên chưa chiếu hình được. Bấm "Mở màn chiếu" rồi thử lại. Tạm thời nhạc phát ở máy này.');
+      warn('CHƯA MỞ MÀN CHIẾU nên chưa chiếu hình được. Bấm "Mở màn chiếu" rồi bấm lại. Tạm thời nhạc đang phát ở máy này.');
       play(src);
       return;
     }
-    send({ t: 'yt', id, fade, seq: ++seqRef.current });
+    const seq = ++seqRef.current;
+    send({ t: 'yt', id, fade, seq });
+    // Màn chiếu phải xác nhận trong 4 giây; không thì cửa sổ màn chiếu là bản cũ: báo to và phát tiếng ở máy này để không bị im
+    window.setTimeout(() => {
+      if (ytScreenRef.current && ytAckRef.current < seq) {
+        warn('CỬA SỔ MÀN CHIẾU LÀ BẢN CŨ nên không nhận được video. Hãy ĐÓNG cửa sổ màn chiếu, bấm "Mở màn chiếu" lại rồi bấm ▶ lần nữa. Tạm thời nhạc đang phát ở máy này.');
+        send({ t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current });
+        setLive('logo');
+        setNow({ src, label: labelOf(src) });
+        setPlaying(true);
+      }
+    }, 4000);
     ytScreenRef.current = true;
     setYtScreen(true);
     setLive('yt');
@@ -1712,6 +1741,15 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       {/* Lớp chắn khi kéo, để iframe không nuốt chuột */}
       {dragging && <div className="sk-shield" />}
 
+      {alertMsg && (
+        <div className="sk-alert" role="alert">
+          <span>⚠ {alertMsg}</span>
+          <button type="button" onClick={() => setAlertMsg('')} aria-label="Đóng cảnh báo">
+            ×
+          </button>
+        </div>
+      )}
+
       {/* ===== Hướng dẫn sử dụng ===== */}
       {helpOpen && (
         <div className="sk-modal" onClick={() => setHelpOpen(false)}>
@@ -2209,6 +2247,8 @@ const CSS = `
 .sk-more-menu button{border:0;background:#fff;padding:9px 12px;text-align:left;font-size:.88rem;cursor:pointer;color:#334155}
 .sk-more-menu button:hover{background:#eef4ff;color:#155eef}
 .sk-music-btns{display:flex;gap:6px;flex-wrap:wrap;padding:0 6px 2px}
+.sk-alert{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:300;background:#b91c1c;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;gap:14px;align-items:flex-start;max-width:min(720px,92vw);font-weight:700;line-height:1.4}
+.sk-alert button{background:rgba(255,255,255,.2);border:0;color:#fff;border-radius:8px;cursor:pointer;font-size:1.1rem;padding:0 9px;flex:0 0 auto}
 .sk-ytchk{display:flex;gap:5px;align-items:center;width:100%;font-size:.8rem;color:#334155;cursor:pointer}
 .sk-play{border:0;border-radius:8px;background:#dcfce7;color:#166534;font-weight:600;cursor:pointer;padding:5px 10px;font-size:.85rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-play:hover{background:#bbf7d0}
