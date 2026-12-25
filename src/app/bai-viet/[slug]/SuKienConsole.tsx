@@ -114,7 +114,10 @@ function guessHeader(grid: string[][]): { idx: number; map: Field[] } | null {
         map[c] = f;
       }
     });
-    if (seen.size >= 2 && (seen.has('time') || seen.has('content'))) return { idx: i, map };
+    // Dòng tiêu đề thật thì phần lớn ô có chữ đều là tên cột (TIMELINE, NỘI DUNG...).
+    // Dòng dữ liệu chỉ tình cờ có 1-2 ô giống tên cột (vd "Tiết mục nhảy..." + "Nhạc") thì không tính.
+    const filled = grid[i].filter((c) => c.trim() !== '').length;
+    if (seen.size >= 2 && (seen.has('time') || seen.has('content')) && seen.size / Math.max(1, filled) >= 0.5) return { idx: i, map };
   }
   return null;
 }
@@ -1353,7 +1356,15 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
           </div>
         ) : (
           <div className="sk-table-scroll" ref={scrollRef}>
-            {data.meta && <div className="sk-meta">{data.meta}</div>}
+            {data.meta && (
+              <div className="sk-meta">
+                {data.meta}
+                <button type="button" className="sk-link" onClick={() => setData((d) => ({ ...d, meta: '' }))} title="Bỏ dòng chữ đầu bảng này">
+                  {' '}
+                  × bỏ
+                </button>
+              </div>
+            )}
             <div className="sk-grid sk-head">
               <span />
               {COLS.map((c) => (
@@ -1632,7 +1643,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             <h3>Bắt đầu nhanh: 5 bước</h3>
             <ol className="sk-help-steps">
               <li>
-                <b>Dán Timeline.</b> Mở bảng chương trình trong Google Sheet hoặc Word, chọn cả bảng, bấm <kbd>Ctrl</kbd>+<kbd>C</kbd>. Quay lại trang này, bấm nút <b>Dán Timeline</b> (hoặc bấm <kbd>Ctrl</kbd>+<kbd>V</kbd>). Chưa có bảng thì bấm “Hoặc tự nhập từ đầu” rồi gõ trực tiếp vào các ô.
+                <b>Dán Timeline.</b> Mở bảng chương trình trong Google Sheet hoặc Word, chọn cả bảng, bấm <kbd>Ctrl</kbd>+<kbd>C</kbd>. Quay lại trang này, bấm nút <b>Dán Timeline</b> (hoặc bấm <kbd>Ctrl</kbd>+<kbd>V</kbd>). Nên chọn từ dòng tiêu đề cột (TIMELINE, NỘI DUNG...) đến dòng cuối. Chưa có bảng thì bấm “Hoặc tự nhập từ đầu” rồi gõ trực tiếp vào các ô.
               </li>
               <li>
                 <b>Mở màn chiếu lên TV.</b> Nối TV với laptop bằng cáp HDMI. Trên Windows bấm <kbd>Windows</kbd>+<kbd>P</kbd> rồi chọn <b>Mở rộng (Extend)</b> (máy Mac: Cài đặt → Màn hình → chọn “Mở rộng màn hình”). Sau đó bấm nút <b>Mở màn chiếu</b>, cửa sổ mới hiện ra: kéo nó sang TV (nếu chưa tự sang) và bấm vào đó một lần để chuyển toàn màn hình. Có thanh đỏ ở trên cùng nghĩa là chưa toàn màn hình, bấm vào thanh đó hoặc bấm phím <kbd>F</kbd>.
