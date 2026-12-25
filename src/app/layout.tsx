@@ -76,7 +76,7 @@ export default function RootLayout({
                 <h3 className="footer-title">Liên kết</h3>
                 <ul className="footer-links">
                   <li><Link href="/bai-viet">Tin tức & Sự kiện</Link></li>
-                  <li><Link href="/danh-cho-phu-huynh">Dành cho Phụ huynh</Link></li>
+                  <li><Link href="/bai-viet/nhac-nen-su-kien-">Trình chiếu sự kiện</Link></li>
                   <li><Link href="/may-nhac-chu">Máy nhắc chữ</Link></li>
                   <li><Link href="/vong-quay-may-man">Vòng quay may mắn</Link></li>
                   <li><Link href="/luyen-viet">Luyện viết chữ đẹp</Link></li>
