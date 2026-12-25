@@ -23,7 +23,23 @@ export const allFileIds = (m: MediaRef) => (m.pages ? Array.from({ length: m.pag
 // Loại hình không phải file: đồng hồ đếm ngược, vòng quay may mắn
 export type Scene =
   | { kind: 'countdown'; seconds: number; label: string; doneText: string }
-  | { kind: 'wheel' };
+  | { kind: 'wheel' }
+  | { kind: 'canva'; url: string }; // url đã đổi sang dạng nhúng, chỉ tên miền canva.com
+
+/** Đổi link Canva (chỉnh sửa/xem) thành link nhúng chỉ-xem. Trả null nếu không phải link thiết kế Canva. */
+export function toCanvaEmbed(input: string): { url: string; wasEdit: boolean } | null {
+  let u: URL;
+  try {
+    u = new URL(input.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !/^(www\.)?canva\.com$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/^\/design\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?\/(edit|view|watch)\/?$/);
+  if (!m) return null;
+  const token = m[2] ? `/${m[2]}` : '';
+  return { url: `https://www.canva.com/design/${m[1]}${token}/view?embed`, wasEdit: m[3] === 'edit' };
+}
 
 // Kênh riêng giữa bảng điều khiển và trang vòng quay nhúng trong màn chiếu
 export const WHEEL_CHANNEL = 'vicedu-sukien-wheel-v1';

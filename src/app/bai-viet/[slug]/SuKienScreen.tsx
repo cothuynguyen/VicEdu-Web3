@@ -8,7 +8,7 @@ import { CHANNEL_NAME, fileIdOf, getFile, type MediaRef, type Scene, type Screen
 
 type Layer = {
   key: number;
-  kind: 'media' | 'black' | 'logo' | 'countdown' | 'wheel';
+  kind: 'media' | 'black' | 'logo' | 'countdown' | 'wheel' | 'canva';
   media?: MediaRef;
   scene?: Scene;
   url?: string;
@@ -241,6 +241,19 @@ export default function SuKienScreen() {
           )}
           {l.kind === 'countdown' && l.scene?.kind === 'countdown' && (
             <Countdown scene={l.scene} cmd={l.key === topKey ? cdCmd : { n: 0, a: 'pause', sec: 0 }} report={l.key === topKey ? reportCd : noopReport} />
+          )}
+          {l.kind === 'canva' && l.scene?.kind === 'canva' && (
+            <iframe
+              className="ks-media ks-wheel"
+              src={l.scene.url}
+              title="Canva"
+              allow="autoplay; fullscreen"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              ref={(el) => {
+                if (el && l.key === topKey) window.setTimeout(() => el.focus(), 600); // để bấm phím lật slide được ngay
+              }}
+            />
           )}
           {l.kind === 'wheel' && <iframe className="ks-media ks-wheel" src="/vong-quay-may-man?chieu=1" title="Vòng quay may mắn" allow="autoplay" />}
           {l.kind === 'media' && l.media && l.url && (

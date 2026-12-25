@@ -4,7 +4,7 @@
 // Timeline lưu trong localStorage của máy người chạy nhạc (không gửi lên máy chủ).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHANNEL_NAME, WHEEL_CHANNEL, allFileIds, fileIdOf, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
+import { CHANNEL_NAME, WHEEL_CHANNEL, toCanvaEmbed, allFileIds, fileIdOf, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
 import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
 export type Song = { title: string; url: string };
@@ -192,6 +192,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const [screenOn, setScreenOn] = useState(false);
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
+  const [canvaEdit, setCanvaEdit] = useState<{ rowId: string; link: string; err: string } | null>(null);
   const [moreRow, setMoreRow] = useState<string | null>(null); // dòng đang mở menu ⋯ (đếm ngược, vòng quay)
   useEffect(() => {
     if (!moreRow) return;
@@ -462,7 +463,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       send({ t: 'scene', scene: r.scene, fade, seq: ++seqRef.current });
       setLive({ kind: 'scene', scene: r.scene });
       if (r.scene.kind === 'countdown') setCd({ remaining: r.scene.seconds, running: true, done: false });
-      else setWheel({ spinning: false, winner: null });
+      else if (r.scene.kind === 'wheel') setWheel({ spinning: false, winner: null });
     } else if (r.media) {
       send({ t: 'show', media: r.media, fade, seq: ++seqRef.current, page: 0 });
       setLive(r.media);
@@ -848,6 +849,16 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               <div className="sk-small">Phím → hoặc PageDown: trang sau · ← hoặc PageUp: trang trước (bút bấm slide cũng dùng được)</div>
             </div>
           ) : null}
+          {typeof live === 'object' && live && live.kind === 'scene' && live.scene.kind === 'canva' && (
+            <div className="sk-panel">
+              <div className="sk-panel-h">
+                <b>🎨 Canva đang chiếu</b>
+              </div>
+              <div className="sk-small">
+                Lật slide ngay trên cửa sổ màn chiếu: bấm chuột vào màn chiếu rồi dùng phím → ← hoặc bấm mũi tên của Canva. Cửa sổ điều khiển không lật được vì Canva là trang của họ. Cần mạng ổn định.
+              </div>
+            </div>
+          )}
           {typeof live === 'object' && live && live.kind === 'scene' && live.scene.kind === 'countdown' && (
             <div className="sk-panel">
               <div className="sk-panel-h">
@@ -1247,15 +1258,16 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                       ) : r.scene ? (
                         <>
                           <span className="sk-media-name">
-                            {r.scene.kind === 'countdown' ? `⏱ Đếm ngược ${mmss(r.scene.seconds)}${r.scene.label ? ' · ' + r.scene.label : ''}` : '🎡 Vòng quay may mắn'}
+                            {r.scene.kind === 'countdown' ? `⏱ Đếm ngược ${mmss(r.scene.seconds)}${r.scene.label ? ' · ' + r.scene.label : ''}` : r.scene.kind === 'canva' ? '🎨 Canva' : '🎡 Vòng quay may mắn'}
                           </span>
-                          {r.scene.kind === 'countdown' && (
+                          {(r.scene.kind === 'countdown' || r.scene.kind === 'canva') && (
                             <button
                               type="button"
                               className="sk-mini"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openSceneEdit(r);
+                                if (r.scene?.kind === 'canva') setCanvaEdit({ rowId: r.id, link: r.scene.url, err: '' });
+                                else openSceneEdit(r);
                               }}
                             >
                               Sửa
@@ -1320,6 +1332,15 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                               >
                                 🎡 Vòng quay
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMoreRow(null);
+                                  setCanvaEdit({ rowId: r.id, link: '', err: '' });
+                                }}
+                              >
+                                🎨 Link Canva
+                              </button>
                             </span>
                           )}
                         </span>
@@ -1361,6 +1382,57 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 
       {/* Lớp chắn khi kéo, để iframe không nuốt chuột */}
       {dragging && <div className="sk-shield" />}
+
+      {/* ===== Dán link Canva cho một dòng ===== */}
+      {canvaEdit && (
+        <div className="sk-modal" onClick={() => setCanvaEdit(null)}>
+          <div className="sk-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="sk-dialog-h">
+              <b>🎨 Link Canva cho dòng này</b>
+              <button type="button" className="sk-x" onClick={() => setCanvaEdit(null)}>
+                ×
+              </button>
+            </div>
+            <div className="sk-scene-form">
+              <label>
+                Dán link bài trình chiếu Canva
+                <input
+                  value={canvaEdit.link}
+                  autoFocus
+                  placeholder="https://www.canva.com/design/..."
+                  onChange={(e) => setCanvaEdit({ ...canvaEdit, link: e.target.value, err: '' })}
+                />
+              </label>
+              {canvaEdit.err && <div className="sk-err">{canvaEdit.err}</div>}
+              <div className="sk-small">
+                Link chỉnh sửa hay link xem đều được, trang tự đổi sang dạng chỉ-xem để không ai lỡ tay sửa bài. Bài phải được chia sẻ cho "ai có link cũng xem được".
+              </div>
+            </div>
+            <div className="sk-dialog-f">
+              <button type="button" className="sk-ghost" onClick={() => setCanvaEdit(null)}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = toCanvaEmbed(canvaEdit.link);
+                  if (!res) {
+                    setCanvaEdit({ ...canvaEdit, err: 'Đây không phải link bài thiết kế Canva. Link đúng có dạng canva.com/design/…/edit hoặc …/view (link rút gọn canva.link thì hãy mở ra rồi chép link đầy đủ).' });
+                    return;
+                  }
+                  const prev = data.rows.find((x) => x.id === canvaEdit.rowId)?.media;
+                  if (prev) void delFiles(allFileIds(prev));
+                  setRow(canvaEdit.rowId, { scene: { kind: 'canva', url: res.url }, media: undefined });
+                  setCanvaEdit(null);
+                  flash(res.wasEdit ? 'Đã lưu. Link chỉnh sửa được đổi sang dạng chỉ-xem. Nên đổi quyền chia sẻ bài thành "Chỉ xem" để an toàn.' : 'Đã lưu link Canva.');
+                }}
+              >
+                Lưu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ===== Cài đồng hồ đếm ngược cho một dòng ===== */}
       {sceneEdit && (
@@ -1595,6 +1667,11 @@ function Thumb({ item, empty, cdSec, page = 0 }: { item: LiveState; empty: strin
         <span>⏱</span>
         <b>{mmss(cdSec ?? item.scene.seconds)}</b>
       </div>
+    ) : item.scene.kind === 'canva' ? (
+      <div className="sk-th-scene">
+        <span>🎨</span>
+        <b>Canva</b>
+      </div>
     ) : (
       <div className="sk-th-scene">
         <span>🎡</span>
@@ -1716,6 +1793,7 @@ const CSS = `
 .sk-ctl{background:#e2e8f0;color:#0f172a}
 .sk-ctl-on{background:#dcfce7 !important;color:#166534 !important}
 .sk-th-img.cover{object-fit:cover}
+.sk-err{padding:8px 10px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:.85rem}
 .sk-busy{background:#fef9c3;border-color:#facc15;font-weight:600}
 .sk-th-scene{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#1d3a7a,#070b16 75%);color:#fff}
 .sk-th-scene span{font-size:1.4rem}
