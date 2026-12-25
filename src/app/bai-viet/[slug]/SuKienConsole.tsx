@@ -10,9 +10,17 @@ import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
 export type Song = { title: string; url: string };
 
-type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; media?: MediaRef; scene?: Scene };
+type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; audioName?: string; media?: MediaRef; scene?: Scene };
 type SceneLive = { kind: 'scene'; scene: Scene };
 type LiveState = 'logo' | 'black' | MediaRef | SceneLive | null;
+
+// Nhạc lấy từ file trên máy: src có dạng `local:<id file>`; file nằm trong kho IndexedDB cùng ảnh/video
+const LOCAL_PREFIX = 'local:';
+const localIdOf = (src: string) => (src.startsWith(LOCAL_PREFIX) ? src.slice(LOCAL_PREFIX.length) : '');
+const localUrls = new Map<string, string>(); // id file -> đường dẫn blob để phát
+/** Mọi id file trong kho của một dòng: hình/video/slide và file nhạc */
+const rowFileIds = (r: Row) => [...(r.media ? allFileIds(r.media) : []), ...(localIdOf(r.src) ? [localIdOf(r.src)] : [])];
+const AUDIO_EXT = /\.(mp3|wav|m4a|ogg|aac|flac)$/i;
 
 const mmss = (totalSec: number) => `${String(Math.floor(totalSec / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`;
 type Saved = { meta: string; rows: Row[]; active: number };
@@ -151,6 +159,11 @@ function toEmbed(src: string): Embed | null {
   }
   const dr = src.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || src.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([\w-]+)/);
   if (dr) return { kind: 'iframe', url: `https://drive.google.com/file/d/${dr[1]}/preview` };
+  const lid = localIdOf(src);
+  if (lid) {
+    const u = localUrls.get(lid);
+    return u ? { kind: 'audio', url: u } : null;
+  }
   if (/\.(mp3|wav|m4a|ogg|aac)(?:[?#].*)?$/i.test(src)) return { kind: 'audio', url: src };
   if (/^https?:\/\//i.test(src)) return { kind: 'iframe', url: src };
   return null;
@@ -283,13 +296,28 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   }, []);
 
   const labelOf = useCallback(
-    (src: string) => songs.find((s) => s.url === src)?.title || hostOf(src),
+    (src: string) =>
+      localIdOf(src) ? '🎵 ' + (dataRef.current.rows.find((r) => r.src === src)?.audioName || 'File nhạc') : songs.find((s) => s.url === src)?.title || hostOf(src),
     [songs]
   );
 
   const play = useCallback(
     (src: string, label?: string) => {
       if (!src) return;
+      const lid = localIdOf(src);
+      if (lid && !localUrls.has(lid)) {
+        // Nạp file nhạc từ kho trên máy rồi phát
+        void getFile(lid).then((b) => {
+          if (!b) {
+            flash('Không tìm thấy file nhạc này trên máy (có thể đã bị xóa). Hãy gắn lại file.');
+            return;
+          }
+          localUrls.set(lid, URL.createObjectURL(b));
+          setNow({ src, label: label || labelOf(src) });
+          setPlaying(true);
+        });
+        return;
+      }
       if (!toEmbed(src)) {
         flash('Link này không phát được trong trang. Hãy kiểm tra lại link.');
         return;
@@ -502,6 +530,30 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   specialRef.current = showSpecial;
 
   // ----- Gắn ảnh/video vào dòng -----
+  // Gắn file nhạc từ máy (mp3, wav...) vào dòng: lưu trong kho trên máy, đi theo file .vicevent
+  const attachAudio = async (rowId: string, file: File) => {
+    if (!(file.type.startsWith('audio/') || AUDIO_EXT.test(file.name))) {
+      flash('Chỉ nhận file nhạc (mp3, wav, m4a, ogg, aac, flac).');
+      return false;
+    }
+    const id = 'aud-' + uid() + uid();
+    try {
+      void navigator.storage?.persist?.();
+      await putFile(id, file);
+    } catch {
+      flash('Không lưu được file nhạc vào trình duyệt (có thể đã hết dung lượng).');
+      return false;
+    }
+    const old = dataRef.current.rows.find((r) => r.id === rowId);
+    if (old && localIdOf(old.src)) {
+      void delFiles([localIdOf(old.src)]);
+      localUrls.delete(localIdOf(old.src));
+    }
+    setRow(rowId, { src: LOCAL_PREFIX + id, audioName: file.name });
+    flash('Đã gắn file nhạc: ' + file.name);
+    return true;
+  };
+
   // PDF (xuất từ Canva/PowerPoint): vẽ mỗi trang thành một ảnh, lưu trên máy, chiếu bằng phím → ←
   const attachPdf = async (rowId: string, file: File) => {
     if (busy) return;
@@ -574,7 +626,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     if (r.media) void delFiles(allFileIds(r.media));
     setRow(r.id, { media: undefined });
   };
-  const gcMedia = (rows: Row[]) => void delFiles(rows.flatMap((r) => (r.media ? allFileIds(r.media) : [])));
+  const gcMedia = (rows: Row[]) => void delFiles(rows.flatMap(rowFileIds));
 
   // ----- Vòng quay: lệnh qua kênh riêng, danh sách dùng chung bộ nhớ với trang /vong-quay-may-man -----
   useEffect(() => {
@@ -697,7 +749,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
           .map((r) => r.find((c) => c) || '')
           .filter(Boolean)
           .join('\n');
-        void delFiles(dataRef.current.rows.flatMap((r) => (r.media ? allFileIds(r.media) : [])));
+        void delFiles(dataRef.current.rows.flatMap(rowFileIds));
         setData({ meta, rows, active: -1 });
         flash(`Đã nhận ${rows.length} dòng Timeline.`);
       } else {
@@ -751,8 +803,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
       return { ...d, rows, active: d.active > idx ? d.active + 1 : d.active };
     });
   const delRow = (idx: number) => {
-    const m = data.rows[idx]?.media;
-    if (m) void delFiles(allFileIds(m));
+    const dr = data.rows[idx];
+    if (dr) void delFiles(rowFileIds(dr));
     setData((d) => ({
       ...d,
       rows: d.rows.filter((_, i) => i !== idx),
@@ -801,7 +853,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     setPackBusy(true);
     try {
       const rows = dataRef.current.rows;
-      const ids = [...rows.flatMap((r) => (r.media ? allFileIds(r.media) : [])), ...(bgRef.current ? [bgRef.current.id] : [])];
+      const ids = [...rows.flatMap(rowFileIds), ...(bgRef.current ? [bgRef.current.id] : [])];
       const st = readWheelStore();
       const { blob, missing, count } = await buildPack(
         { data: dataRef.current, bg: bgRef.current, wheel: st && typeof st.text === 'string' ? { text: st.text, settings: st.settings ?? null } : null },
@@ -868,7 +920,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
           owner: str(r?.owner),
           note: str(r?.note),
           music: str(r?.music),
-          src: str(r?.src, 2000),
+          src: ((): string => {
+            const sv = str(r?.src, 2000);
+            const lid = localIdOf(sv);
+            if (!lid) return sv;
+            return /^[\w-]+$/.test(lid) && have.has(lid) ? sv : ''; // file nhạc thiếu trong gói thì bỏ
+          })(),
+          audioName: str(r?.audioName, 200) || undefined,
           ...(media ? { media } : {}),
           ...(!media && r?.scene ? (() => { const sc = cleanScene(r.scene); return sc ? { scene: sc } : {}; })() : {}),
         };
@@ -1363,7 +1421,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                             onClick={(e) => {
                               e.stopPropagation();
                               setPick(r.id);
-                              setPickUrl(songs.some((s) => s.url === r.src) ? '' : r.src);
+                              setPickUrl(songs.some((s) => s.url === r.src) || localIdOf(r.src) ? '' : r.src);
                             }}
                           >
                             Đổi
@@ -1669,7 +1727,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                   type="button"
                   className={'sk-song' + (pickRow.src === s.url ? ' on' : '')}
                   onClick={() => {
-                    setRow(pickRow.id, { src: s.url });
+                    if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
+                    setRow(pickRow.id, { src: s.url, audioName: undefined });
                     setPick(null);
                   }}
                 >
@@ -1678,6 +1737,19 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 </button>
               ))}
             </div>
+            <label className="sk-mini sk-file sk-audiopick" title="Chọn file nhạc trong máy: lưu trong trình duyệt, đi theo file .vicevent, chạy được khi mất mạng">
+              🎵 Chọn file nhạc từ máy (mp3, wav, m4a...)
+              <input
+                type="file"
+                accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f && (await attachAudio(pickRow.id, f))) setPick(null);
+                }}
+              />
+            </label>
             <form
               className="sk-free"
               onSubmit={(e) => {
@@ -1688,7 +1760,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                   flash('Link không hợp lệ. Cần bắt đầu bằng http hoặc https.');
                   return;
                 }
-                setRow(pickRow.id, { src: u });
+                if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
+                setRow(pickRow.id, { src: u, audioName: undefined });
                 setPick(null);
               }}
             >
@@ -1702,7 +1775,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 type="button"
                 className="sk-ghost sk-remove"
                 onClick={() => {
-                  setRow(pickRow.id, { src: '' });
+                  if (localIdOf(pickRow.src)) void delFiles([localIdOf(pickRow.src)]);
+                  setRow(pickRow.id, { src: '', audioName: undefined });
                   setPick(null);
                 }}
               >
@@ -1961,6 +2035,7 @@ const CSS = `
 .sk-th-img.cover{object-fit:cover}
 .sk-btnlike{border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;font-size:.88rem;background:#fff;color:#334155;cursor:pointer}
 .sk-btnlike.disabled{opacity:.5;pointer-events:none}
+.sk-audiopick{display:block;margin:8px 0;text-align:center;padding:8px 10px}
 .sk-usage{font-size:.8rem;color:#64748b;padding:2px 6px 0}
 .sk-danger{color:#b91c1c;border-color:#fecaca}
 .sk-err{padding:8px 10px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:.85rem}
