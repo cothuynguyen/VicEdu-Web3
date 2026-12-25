@@ -206,6 +206,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const [screenOn, setScreenOn] = useState(false);
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
+  const [helpOpen, setHelpOpen] = useState(false);
   const [packBusy, setPackBusy] = useState(false);
   const [usedBytes, setUsedBytes] = useState<number | null>(null); // dung lượng ảnh/video/slide đang lưu trên máy
   const [canvaEdit, setCanvaEdit] = useState<{ rowId: string; link: string; err: string } | null>(null);
@@ -216,6 +217,14 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     document.addEventListener('click', close);
     return () => document.removeEventListener('click', close);
   }, [moreRow]);
+  useEffect(() => {
+    if (!helpOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelpOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [helpOpen]);
   const [livePage, setLivePage] = useState(0); // trang đang chiếu của bộ slide
   const [busy, setBusy] = useState(''); // đang xử lý PDF
   const [cd, setCd] = useState({ remaining: 0, running: false, done: false }); // đồng hồ đếm ngược đang chiếu
@@ -1307,6 +1316,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 }}
               />
             </label>
+            <button type="button" className="sk-ghost" onClick={() => setHelpOpen(true)} title="Xem hướng dẫn sử dụng cho người mới">
+              ❓ Hướng dẫn
+            </button>
           </span>
         </div>
         {usedText && (
@@ -1324,6 +1336,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                 Mở bảng trong Google Sheet hoặc Word, chọn cả bảng, bấm <b>Ctrl+C</b>, rồi quay lại đây bấm <b>Ctrl+V</b>.
               </p>
               <p className="sk-small">Trang tự nhận các cột Timeline, Nội dung, Phụ trách, Lưu ý, Nhạc. Dữ liệu chỉ lưu trên máy này.</p>
+              <p className="sk-small">
+                Lần đầu dùng? Bấm{' '}
+                <button type="button" className="sk-link" onClick={() => setHelpOpen(true)}>
+                  ❓ Hướng dẫn
+                </button>{' '}
+                để xem cách làm từng bước.
+              </p>
               <button type="button" onClick={pasteButton}>
                 Dán từ bộ nhớ tạm
               </button>
@@ -1595,6 +1614,105 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
 
       {/* Lớp chắn khi kéo, để iframe không nuốt chuột */}
       {dragging && <div className="sk-shield" />}
+
+      {/* ===== Hướng dẫn sử dụng ===== */}
+      {helpOpen && (
+        <div className="sk-modal" onClick={() => setHelpOpen(false)}>
+          <div className="sk-dialog sk-wide sk-help" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Hướng dẫn sử dụng">
+            <div className="sk-dialog-h">
+              <b>❓ Hướng dẫn sử dụng cho người mới</b>
+              <button type="button" className="sk-x" onClick={() => setHelpOpen(false)} aria-label="Đóng">
+                ×
+              </button>
+            </div>
+            <p className="sk-help-lead">
+              Trang này giúp bạn chạy một sự kiện trên TV hoặc máy chiếu: phát nhạc, chiếu hình, video, slide, đồng hồ đếm ngược, vòng quay may mắn, theo đúng chương trình (Timeline). Bên trái là nơi điều khiển, bên phải là Timeline.
+            </p>
+
+            <h3>Bắt đầu nhanh: 5 bước</h3>
+            <ol className="sk-help-steps">
+              <li>
+                <b>Dán Timeline.</b> Mở bảng chương trình trong Google Sheet hoặc Word, chọn cả bảng, bấm <kbd>Ctrl</kbd>+<kbd>C</kbd>. Quay lại trang này, bấm nút <b>Dán Timeline</b> (hoặc bấm <kbd>Ctrl</kbd>+<kbd>V</kbd>). Chưa có bảng thì bấm “Hoặc tự nhập từ đầu” rồi gõ trực tiếp vào các ô.
+              </li>
+              <li>
+                <b>Mở màn chiếu lên TV.</b> Nối TV với laptop bằng cáp HDMI. Trên Windows bấm <kbd>Windows</kbd>+<kbd>P</kbd> rồi chọn <b>Mở rộng (Extend)</b> (máy Mac: Cài đặt → Màn hình → chọn “Mở rộng màn hình”). Sau đó bấm nút <b>Mở màn chiếu</b>, cửa sổ mới hiện ra: kéo nó sang TV (nếu chưa tự sang) và bấm vào đó một lần để chuyển toàn màn hình. Có thanh đỏ ở trên cùng nghĩa là chưa toàn màn hình, bấm vào thanh đó hoặc bấm phím <kbd>F</kbd>.
+              </li>
+              <li>
+                <b>Gắn nhạc và hình cho từng dòng.</b> Ở cột “Nhạc / Hình”, bấm <b>+ Gắn nhạc</b> (chọn bài có sẵn, dán link YouTube/Google Drive, hoặc chọn file mp3, wav trong máy) và <b>+ Ảnh/video/slide</b> (ảnh, video, hoặc file PDF).
+              </li>
+              <li>
+                <b>Chạy chương trình.</b> Tích ô <b>“Bấm dòng là chiếu luôn”</b>, rồi đến phần nào bấm vào dòng đó là hình lên TV (nhạc bấm nút ▶ xanh của dòng). Bấm <b>Đen màn hình</b> hoặc phím <kbd>B</kbd> để tắt hình, <b>Về ảnh nền</b> hoặc phím <kbd>L</kbd> để quay về ảnh nền.
+              </li>
+              <li>
+                <b>Lưu sự kiện.</b> Bấm <b>⬇ Lưu sự kiện</b> để có một file sao lưu (nằm trong thư mục Tải xuống). Cần dùng lại hoặc mang sang máy khác thì bấm <b>⬆ Mở sự kiện</b>.
+              </li>
+            </ol>
+
+            <h3>Chi tiết từng phần (bấm vào để mở)</h3>
+
+            <details>
+              <summary>🎵 Nhạc, ảnh, video, slide</summary>
+              <div className="sk-help-body">
+                <p><b>Nhạc.</b> Bấm <b>+ Gắn nhạc</b>, chọn một bài trong danh sách “Nhạc nền sự kiện” bên dưới, hoặc dán link YouTube, Google Drive, link mp3 trên mạng, hoặc bấm <b>Chọn file nhạc từ máy</b> (mp3, wav, m4a...). File nhạc từ máy được lưu trong trình duyệt, chạy được cả khi mất mạng. Bấm nút ▶ của dòng để phát, bấm lại để tạm dừng hoặc phát tiếp. Nhạc từ Google Drive không tạm dừng được.</p>
+                <p><b>Ảnh và video.</b> Bấm <b>+ Ảnh/video/slide</b> hoặc kéo thả file thẳng vào dòng. Mỗi dòng chiếu được một ảnh hoặc một video. Với video, ô chọn cho phép <i>lấy tiếng từ video</i> (nhạc nền sẽ tắt) hoặc <i>lấy nhạc nền</i> (video chiếu không tiếng).</p>
+                <p><b>Vừa khung hay phủ kín.</b> Ô “Hiển thị” cho chọn: <i>vừa khung</i> thấy đủ hình nhưng có thể có viền đen; <i>phủ kín màn</i> lấp đầy TV nhưng có thể bị cắt mép. Video quay dọc trên TV ngang nên dùng “phủ kín” hoặc chấp nhận viền đen hai bên.</p>
+                <p><b>Slide PDF.</b> Xuất bài trình chiếu từ Canva hoặc PowerPoint thành PDF, rồi gắn như một ảnh. Trang tự chuyển mỗi trang thành một hình (có thể mất vài giây nếu nhiều trang). Khi chiếu, bấm <kbd>→</kbd> hoặc <kbd>PageDown</kbd> để sang trang sau, <kbd>←</kbd> hoặc <kbd>PageUp</kbd> để lùi. Bút bấm slide thường dùng được. Giới hạn 150 trang mỗi file.</p>
+                <p><b>Slide Canva (link).</b> Bấm <b>⋯</b> rồi <b>Link Canva</b>, dán link bài. Cần có mạng. Cửa sổ điều khiển không lật được slide Canva: hãy bấm vào cửa sổ màn chiếu rồi dùng phím mũi tên. Nếu cần lật liên tục, dùng PDF sẽ tiện hơn. Nên chia sẻ bài Canva ở chế độ “Chỉ xem”.</p>
+              </div>
+            </details>
+
+            <details>
+              <summary>⏱ Đồng hồ đếm ngược, 🎡 vòng quay, chữ chèn</summary>
+              <div className="sk-help-body">
+                <p><b>Đồng hồ đếm ngược.</b> Ở dòng cần dùng bấm <b>⋯</b> rồi <b>Đếm ngược</b>, nhập số phút, số giây, chữ phía trên đồng hồ và chữ hiện khi hết giờ. Khi chiếu, dùng các nút Tạm dừng / Tiếp tục, Đặt lại, +1 phút, −1 phút, +10 giây ở bảng điều khiển.</p>
+                <p><b>Vòng quay may mắn.</b> Bấm <b>⋯</b> rồi <b>Vòng quay</b>. Khi chiếu, mở mục “Danh sách vòng quay”, mỗi dòng một tên (dán thẳng từ Google Sheet cũng được). Bấm <b>QUAY</b> ở cửa sổ điều khiển, người trúng hiện trên cả hai màn. Chọn “Giữ lại tên” hoặc “Xóa tên này, quay tiếp”.</p>
+                <p><b>Chữ chèn.</b> Gõ tên tiết mục hoặc tên đại biểu vào ô “Chữ chèn”, bấm <b>Hiện chữ chèn</b> (hoặc phím <kbd>T</kbd>), thanh chữ trượt lên ở góc dưới màn hình, đè lên hình đang chiếu. Bấm lại để ẩn. Nút “Lấy từ dòng đang chọn” điền sẵn từ cột Nội dung và Phụ trách.</p>
+              </div>
+            </details>
+
+            <details>
+              <summary>💾 Lưu, mở, chuyển sự kiện sang máy khác</summary>
+              <div className="sk-help-body">
+                <p><b>Dữ liệu nằm ở đâu.</b> Timeline, ảnh, video, slide, nhạc từ máy đều được lưu ngay trong trình duyệt của máy này, không gửi lên mạng. Tắt trình duyệt, mở lại vẫn còn. Nhưng mở bằng trình duyệt khác, máy khác thì không thấy, và nếu xóa dữ liệu duyệt web thì mất. Dòng “Đang lưu trên máy” cho biết dung lượng đang dùng.</p>
+                <p><b>⬇ Lưu sự kiện.</b> Gói cả sự kiện (Timeline, ảnh, video, slide, nhạc từ máy, ảnh nền, danh sách vòng quay) thành một file <code>.vicevent</code> trong thư mục Tải xuống. Nên chép thêm một bản vào USB hoặc Google Drive.</p>
+                <p><b>⬆ Mở sự kiện.</b> Chọn file <code>.vicevent</code> để nạp lại. Máy khác cũng làm được: chép file sang, mở trang này, bấm Mở sự kiện. Link YouTube, Drive và Canva vẫn cần mạng khi chạy.</p>
+                <p><b>✦ Sự kiện mới.</b> Xóa sạch sự kiện cũ trên máy (Timeline, mọi file, ảnh nền, danh sách vòng quay, chữ chèn) để bắt đầu sự kiện khác. Không hoàn tác được, nên hãy bấm Lưu sự kiện trước nếu còn cần.</p>
+              </div>
+            </details>
+
+            <details>
+              <summary>⌨ Phím tắt và xử lý sự cố</summary>
+              <div className="sk-help-body">
+                <table className="sk-help-keys">
+                  <tbody>
+                    <tr><td><kbd>Enter</kbd></td><td>Chiếu dòng đang chọn</td></tr>
+                    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Chọn dòng trước / sau</td></tr>
+                    <tr><td><kbd>→</kbd> <kbd>PageDown</kbd></td><td>Slide PDF: trang sau</td></tr>
+                    <tr><td><kbd>←</kbd> <kbd>PageUp</kbd></td><td>Slide PDF: trang trước</td></tr>
+                    <tr><td><kbd>B</kbd></td><td>Đen màn hình</td></tr>
+                    <tr><td><kbd>L</kbd></td><td>Về ảnh nền</td></tr>
+                    <tr><td><kbd>T</kbd></td><td>Hiện / ẩn chữ chèn</td></tr>
+                    <tr><td><kbd>F</kbd></td><td>(Ở cửa sổ màn chiếu) bật / tắt toàn màn hình</td></tr>
+                  </tbody>
+                </table>
+                <p className="sk-help-q">Phím tắt không dùng được khi con trỏ đang nằm trong một ô nhập chữ. Hãy bấm ra ngoài ô trước.</p>
+                <p><b>Cửa sổ màn chiếu không sang TV.</b> Kiểm tra đã bấm <kbd>Windows</kbd>+<kbd>P</kbd> chọn “Mở rộng”. Nếu Chrome hỏi quyền quản lý cửa sổ trên các màn hình, chọn <b>Cho phép</b>. Hoặc cứ kéo cửa sổ màn chiếu sang TV bằng chuột.</p>
+                <p><b>Không toàn màn hình, còn thanh địa chỉ.</b> Bấm vào cửa sổ màn chiếu một lần rồi bấm phím <kbd>F</kbd> hoặc <kbd>F11</kbd>.</p>
+                <p><b>Màn chiếu hiện sai hình hoặc không đổi hình.</b> Bấm <b>↻ Gửi lại hình</b> ở khung Màn chiếu. Nếu hiện “Chưa mở màn chiếu” thì bấm Mở màn chiếu. Sau khi trang được cập nhật, nhớ đóng cửa sổ màn chiếu cũ và mở lại.</p>
+                <p><b>Không có tiếng ra TV.</b> Âm thanh đi theo thiết bị phát của Windows, không phải theo màn hình. Bấm biểu tượng loa góc dưới bên phải, chọn thiết bị âm thanh của TV (HDMI). Đồng thời kiểm tra âm lượng laptop và TV, và ô chọn nguồn tiếng của video.</p>
+                <p><b>Nhạc YouTube không phát hoặc bị chặn.</b> Một số video không cho phát nhúng. Thử link khác, hoặc tải bài nhạc về rồi gắn bằng “Chọn file nhạc từ máy”.</p>
+                <p><b>Dán Timeline không nhận đúng cột.</b> Nếu bảng không có dòng tiêu đề, trang sẽ hiện hộp để bạn chọn mỗi cột là gì. Sau khi dán vẫn sửa trực tiếp được từng ô.</p>
+              </div>
+            </details>
+
+            <div className="sk-dialog-f">
+              <button type="button" onClick={() => setHelpOpen(false)}>
+                Đã hiểu, đóng lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ===== Dán link Canva cho một dòng ===== */}
       {canvaEdit && (
@@ -2025,6 +2143,26 @@ const CSS = `
 .sk-btnlike{border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;font-size:.88rem;background:#fff;color:#334155;cursor:pointer}
 .sk-btnlike.disabled{opacity:.5;pointer-events:none}
 .sk-audiopick{display:block;margin:8px 0;text-align:center;padding:8px 10px}
+.sk-link{border:0;background:none;color:#155eef;cursor:pointer;font:inherit;text-decoration:underline;padding:0}
+.sk-help{line-height:1.5;font-size:.93rem;color:#1e293b}
+.sk-help h3{margin:6px 0 2px;font-size:1.02rem;color:#155eef}
+.sk-help-lead{margin:0;color:#475569}
+.sk-help-steps{margin:0;padding-left:20px;display:grid;gap:10px}
+.sk-help-steps li::marker{font-weight:700;color:#155eef}
+.sk-help kbd{display:inline-block;padding:1px 6px;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px;background:#f8fafc;font-size:.82em;font-family:inherit}
+.sk-help code{background:#f1f5f9;border-radius:4px;padding:0 4px}
+.sk-help details{border:1px solid #e2e8f0;border-radius:10px;padding:0}
+.sk-help summary{cursor:pointer;padding:10px 12px;font-weight:700;list-style:none}
+.sk-help summary::-webkit-details-marker{display:none}
+.sk-help summary::before{content:'▸ ';color:#155eef}
+.sk-help details[open] summary::before{content:'▾ '}
+.sk-help details[open] summary{border-bottom:1px solid #e2e8f0}
+.sk-help-body{padding:10px 12px;display:grid;gap:8px}
+.sk-help-body p{margin:0}
+.sk-help-q{color:#64748b;font-size:.85rem}
+.sk-help-keys{border-collapse:collapse;width:100%}
+.sk-help-keys td{padding:5px 8px;border-bottom:1px solid #f1f5f9}
+.sk-help-keys td:first-child{width:38%;white-space:nowrap}
 .sk-usage{font-size:.8rem;color:#64748b;padding:2px 6px 0}
 .sk-danger{color:#b91c1c;border-color:#fecaca}
 .sk-err{padding:8px 10px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:.85rem}
