@@ -4,7 +4,7 @@
 // Timeline lưu trong localStorage của máy người chạy nhạc (không gửi lên máy chủ).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHANNEL_NAME, WHEEL_CHANNEL, toCanvaEmbed, allFileIds, fileIdOf, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
+import { CHANNEL_NAME, WHEEL_CHANNEL, clearAllFiles, toCanvaEmbed, totalFileSize, allFileIds, fileIdOf, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
 import { buildPack, packSlices, readPackHeader } from './sukienPack';
 import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
@@ -194,6 +194,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
   const [packBusy, setPackBusy] = useState(false);
+  const [usedBytes, setUsedBytes] = useState<number | null>(null); // dung lượng ảnh/video/slide đang lưu trên máy
   const [canvaEdit, setCanvaEdit] = useState<{ rowId: string; link: string; err: string } | null>(null);
   const [moreRow, setMoreRow] = useState<string | null>(null); // dòng đang mở menu ⋯ (đếm ngược, vòng quay)
   useEffect(() => {
@@ -766,6 +767,35 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   };
 
   // ----- Lưu / mở cả sự kiện thành một file .vicevent (sao lưu, chuyển sang máy khác) -----
+  useEffect(() => {
+    let alive = true;
+    void totalFileSize().then((n) => alive && setUsedBytes(n));
+    return () => {
+      alive = false;
+    };
+  }, [data.rows, bg, packBusy, busy]);
+  const usedText = usedBytes === null ? '' : usedBytes === 0 ? '0 KB' : usedBytes < 1048576 ? `${Math.max(1, Math.round(usedBytes / 1024))} KB` : `${(usedBytes / 1048576).toFixed(usedBytes < 10485760 ? 1 : 0)} MB`;
+
+  // Sự kiện mới: dọn sạch mọi thứ của sự kiện cũ trên máy này
+  const newEvent = async () => {
+    if (packBusy) return;
+    const has = dataRef.current.rows.length > 0 || bgRef.current || usedBytes;
+    if (has && !window.confirm('Bắt đầu SỰ KIỆN MỚI?\n\nSẽ xóa khỏi máy này: toàn bộ Timeline, mọi ảnh/video/slide, ảnh nền, danh sách vòng quay và chữ chèn.\nNếu còn cần sự kiện cũ, hãy bấm "Lưu sự kiện" trước. Không thể hoàn tác.')) return;
+    await clearAllFiles();
+    setData({ meta: '', rows: [], active: -1 });
+    setBg(null);
+    setLive('logo');
+    send({ t: 'logo', fade: false, seq: ++seqRef.current, bg: null });
+    sendLt({ l1: '', l2: '', show: false });
+    const st = readWheelStore() || {};
+    try {
+      localStorage.setItem(WHEEL_STORE, JSON.stringify({ ...st, text: '', results: [] }));
+    } catch {}
+    setWheelText('');
+    setWheelResults([]);
+    flash('Đã dọn sạch. Trang sẵn sàng cho sự kiện mới.');
+  };
+
   const exportEvent = async () => {
     if (packBusy || !dataRef.current.rows.length) return;
     setPackBusy(true);
@@ -1208,6 +1238,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             <button type="button" className="sk-ghost" disabled={packBusy || data.rows.length === 0} onClick={exportEvent} title="Lưu cả sự kiện (Timeline, ảnh, video, slide) thành một file để sao lưu hoặc mang sang máy khác">
               {packBusy ? '⏳ ...' : '⬇ Lưu sự kiện'}
             </button>
+            <button type="button" className="sk-ghost sk-danger" disabled={packBusy} onClick={newEvent} title="Xóa sạch sự kiện cũ trên máy này để bắt đầu sự kiện mới">
+              ✦ Sự kiện mới
+            </button>
             <label className={'sk-ghost sk-file sk-btnlike' + (packBusy ? ' disabled' : '')} title="Mở một file .vicevent đã lưu trước đó">
               ⬆ Mở sự kiện
               <input
@@ -1229,6 +1262,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             )}
           </span>
         </div>
+        {usedText && (
+          <div className="sk-usage" title="Dung lượng ảnh, video, slide đang lưu trong trình duyệt trên máy này">
+            Đang lưu trên máy: <b>{usedText}</b> ảnh/video/slide
+          </div>
+        )}
         {msg && <div className="sk-msg">{msg}</div>}
 
         {!ready ? null : data.rows.length === 0 ? (
@@ -1923,6 +1961,8 @@ const CSS = `
 .sk-th-img.cover{object-fit:cover}
 .sk-btnlike{border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;font-size:.88rem;background:#fff;color:#334155;cursor:pointer}
 .sk-btnlike.disabled{opacity:.5;pointer-events:none}
+.sk-usage{font-size:.8rem;color:#64748b;padding:2px 6px 0}
+.sk-danger{color:#b91c1c;border-color:#fecaca}
 .sk-err{padding:8px 10px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:.85rem}
 .sk-busy{background:#fef9c3;border-color:#facc15;font-weight:600}
 .sk-th-scene{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#1d3a7a,#070b16 75%);color:#fff}

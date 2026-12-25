@@ -112,3 +112,41 @@ export async function delFiles(ids: string[]): Promise<void> {
     db.close();
   } catch {}
 }
+
+/** Tổng dung lượng các file ảnh/video/slide đang lưu trên máy (byte) */
+export async function totalFileSize(): Promise<number> {
+  try {
+    const db = await openDb();
+    const total = await new Promise<number>((resolve) => {
+      let sum = 0;
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) return resolve(sum);
+        const v = cur.value as Blob;
+        if (v && typeof v.size === 'number') sum += v.size;
+        cur.continue();
+      };
+      req.onerror = () => resolve(sum);
+    });
+    db.close();
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+/** Xóa sạch kho file (kể cả file mồ côi còn sót lại) */
+export async function clearAllFiles(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+    db.close();
+  } catch {}
+}
