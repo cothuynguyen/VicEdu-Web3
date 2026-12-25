@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHANNEL_NAME, WHEEL_CHANNEL, toCanvaEmbed, allFileIds, fileIdOf, WHEEL_STORE, delFiles, getFile, putFile, type MediaRef, type Scene, type ScreenMsg, type WheelMsg, type WheelState } from './sukienMedia';
+import { buildPack, packSlices, readPackHeader } from './sukienPack';
 import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
 export type Song = { title: string; url: string };
@@ -192,6 +193,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const [screenOn, setScreenOn] = useState(false);
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
+  const [packBusy, setPackBusy] = useState(false);
   const [canvaEdit, setCanvaEdit] = useState<{ rowId: string; link: string; err: string } | null>(null);
   const [moreRow, setMoreRow] = useState<string | null>(null); // dòng đang mở menu ⋯ (đếm ngược, vòng quay)
   useEffect(() => {
@@ -763,6 +765,115 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     }
   };
 
+  // ----- Lưu / mở cả sự kiện thành một file .vicevent (sao lưu, chuyển sang máy khác) -----
+  const exportEvent = async () => {
+    if (packBusy || !dataRef.current.rows.length) return;
+    setPackBusy(true);
+    try {
+      const rows = dataRef.current.rows;
+      const ids = [...rows.flatMap((r) => (r.media ? allFileIds(r.media) : [])), ...(bgRef.current ? [bgRef.current.id] : [])];
+      const st = readWheelStore();
+      const { blob, missing, count } = await buildPack(
+        { data: dataRef.current, bg: bgRef.current, wheel: st && typeof st.text === 'string' ? { text: st.text, settings: st.settings ?? null } : null },
+        ids,
+        getFile
+      );
+      const d = new Date();
+      const name = `su-kien-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.vicevent`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const mb = Math.max(1, Math.round(blob.size / 1048576));
+      flash(`Đã lưu ${name} (${mb} MB, ${count} file ảnh/video/slide). File nằm trong thư mục Tải xuống.${missing ? ` Có ${missing} file bị thiếu trên máy nên chưa đưa vào.` : ''}`);
+    } catch {
+      flash('Không lưu được file sự kiện. Thử lại, hoặc giảm bớt video nặng.');
+    } finally {
+      setPackBusy(false);
+    }
+  };
+
+  const importEvent = async (file: File) => {
+    if (packBusy) return;
+    setPackBusy(true);
+    try {
+      const { header, bodyStart } = await readPackHeader(file);
+      const slices = packSlices(file, header, bodyStart);
+      const have = new Set(slices.map((x) => x.id));
+      // Kiểm tra dữ liệu từ file (có thể đến từ máy khác): chỉ nhận đúng kiểu, link Canva dựng lại từ đầu
+      const rd = (header.data ?? {}) as { meta?: unknown; rows?: unknown; active?: unknown };
+      if (!Array.isArray(rd.rows)) throw new Error('File sự kiện không có Timeline.');
+      const str = (v: unknown, max = 4000) => (typeof v === 'string' ? v.slice(0, max) : '');
+      const cleanMedia = (m: unknown): MediaRef | undefined => {
+        const x = m as Partial<MediaRef> | null;
+        if (!x || typeof x.id !== 'string' || !/^[\w-]+$/.test(x.id) || (x.kind !== 'image' && x.kind !== 'video')) return undefined;
+        const pages = typeof x.pages === 'number' && x.pages > 0 && x.pages <= 150 ? Math.floor(x.pages) : undefined;
+        const ids = pages ? Array.from({ length: pages }, (_, i) => `${x.id}~${i}`) : [x.id];
+        if (!ids.every((i) => have.has(i))) return undefined; // thiếu file thì bỏ gắn, tránh dòng hỏng
+        return { id: x.id, name: str(x.name, 200) || 'file', kind: x.kind, audio: x.audio === 'video' ? 'video' : 'music', fit: x.fit === 'cover' ? 'cover' : 'contain', ...(pages ? { pages } : {}) };
+      };
+      const cleanScene = (sc: unknown): Scene | undefined => {
+        const x = sc as { kind?: string; seconds?: unknown; label?: unknown; doneText?: unknown; url?: unknown } | null;
+        if (!x) return undefined;
+        if (x.kind === 'wheel') return { kind: 'wheel' };
+        if (x.kind === 'countdown' && typeof x.seconds === 'number' && x.seconds > 0 && x.seconds <= 999 * 60 + 59) {
+          return { kind: 'countdown', seconds: Math.floor(x.seconds), label: str(x.label, 200), doneText: str(x.doneText, 200) };
+        }
+        if (x.kind === 'canva' && typeof x.url === 'string') {
+          const c = toCanvaEmbed(x.url);
+          return c ? { kind: 'canva', url: c.url } : undefined;
+        }
+        return undefined;
+      };
+      const rows: Row[] = (rd.rows as Partial<Row>[]).slice(0, 500).map((r) => {
+        const media = cleanMedia(r?.media);
+        return {
+          id: uid(),
+          time: str(r?.time),
+          content: str(r?.content),
+          owner: str(r?.owner),
+          note: str(r?.note),
+          music: str(r?.music),
+          src: str(r?.src, 2000),
+          ...(media ? { media } : {}),
+          ...(!media && r?.scene ? (() => { const sc = cleanScene(r.scene); return sc ? { scene: sc } : {}; })() : {}),
+        };
+      });
+      const bgNew = cleanMedia(header.bg);
+      if (dataRef.current.rows.length && !window.confirm(`Mở sự kiện này sẽ THAY Timeline hiện tại (${dataRef.current.rows.length} dòng) và xóa ảnh/video đang lưu trên máy. Nếu cần, hãy bấm "Lưu sự kiện" trước. Tiếp tục?`)) return;
+
+      // Xóa hình cũ rồi ghi hình mới vào kho trên máy
+      gcMedia(dataRef.current.rows);
+      if (bgRef.current) await delFiles([bgRef.current.id]);
+      void navigator.storage?.persist?.();
+      for (const sl of slices) await putFile(sl.id, sl.blob);
+
+      const active = typeof rd.active === 'number' && rd.active >= -1 && rd.active < rows.length ? Math.floor(rd.active) : -1;
+      setData({ meta: str(rd.meta, 2000), rows, active });
+      setBg(bgNew ?? null);
+      setLive('logo');
+      send({ t: 'logo', fade: false, seq: ++seqRef.current, bg: bgNew ?? null });
+
+      const w = header.wheel;
+      if (w && typeof w.text === 'string') {
+        const st = readWheelStore() || {};
+        try {
+          localStorage.setItem(WHEEL_STORE, JSON.stringify({ ...st, text: w.text.slice(0, 200000), settings: w.settings ?? st.settings, results: [] }));
+        } catch {}
+        setWheelText(w.text.slice(0, 200000));
+      }
+      flash(`Đã mở sự kiện: ${rows.length} dòng Timeline, ${slices.length} file ảnh/video/slide.`);
+    } catch (e) {
+      flash(e instanceof Error && e.message ? e.message : 'Không mở được file sự kiện.');
+    } finally {
+      setPackBusy(false);
+    }
+  };
+
   // ----- Thanh kéo chia đôi -----
   const onDrag = (e: React.PointerEvent) => {
     if (!dragging || !wrapRef.current) return;
@@ -1094,6 +1205,23 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             <button type="button" onClick={pasteButton}>
               Dán Timeline
             </button>
+            <button type="button" className="sk-ghost" disabled={packBusy || data.rows.length === 0} onClick={exportEvent} title="Lưu cả sự kiện (Timeline, ảnh, video, slide) thành một file để sao lưu hoặc mang sang máy khác">
+              {packBusy ? '⏳ ...' : '⬇ Lưu sự kiện'}
+            </button>
+            <label className={'sk-ghost sk-file sk-btnlike' + (packBusy ? ' disabled' : '')} title="Mở một file .vicevent đã lưu trước đó">
+              ⬆ Mở sự kiện
+              <input
+                type="file"
+                accept=".vicevent"
+                hidden
+                disabled={packBusy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void importEvent(f);
+                }}
+              />
+            </label>
             {data.rows.length > 0 && (
               <button type="button" className="sk-ghost" onClick={clearAll}>
                 Xóa
@@ -1793,6 +1921,8 @@ const CSS = `
 .sk-ctl{background:#e2e8f0;color:#0f172a}
 .sk-ctl-on{background:#dcfce7 !important;color:#166534 !important}
 .sk-th-img.cover{object-fit:cover}
+.sk-btnlike{border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;font-size:.88rem;background:#fff;color:#334155;cursor:pointer}
+.sk-btnlike.disabled{opacity:.5;pointer-events:none}
 .sk-err{padding:8px 10px;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:.85rem}
 .sk-busy{background:#fef9c3;border-color:#facc15;font-weight:600}
 .sk-th-scene{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#1d3a7a,#070b16 75%);color:#fff}
