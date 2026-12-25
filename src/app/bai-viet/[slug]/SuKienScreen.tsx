@@ -8,7 +8,8 @@ import { CHANNEL_NAME, fileIdOf, getFile, type MediaRef, type Scene, type Screen
 
 type Layer = {
   key: number;
-  kind: 'media' | 'black' | 'logo' | 'countdown' | 'wheel' | 'canva';
+  kind: 'media' | 'black' | 'logo' | 'countdown' | 'wheel' | 'canva' | 'yt';
+  ytId?: string;
   media?: MediaRef;
   scene?: Scene;
   url?: string;
@@ -105,6 +106,7 @@ export default function SuKienScreen() {
   const [layers, setLayers] = useState<Layer[]>([{ key: 0, kind: 'logo', fade: false }]);
   const urlsRef = useRef<Map<number, string>>(new Map());
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const ytFrameRef = useRef<HTMLIFrameElement | null>(null);
   const chRef = useRef<BroadcastChannel | null>(null);
   const lastSeq = useRef(-1);
   const [cdCmd, setCdCmd] = useState<CdCmd>({ n: 0, a: 'pause', sec: 0 });
@@ -175,6 +177,12 @@ export default function SuKienScreen() {
         if (m.seq === lastSeq.current) return;
         lastSeq.current = m.seq;
         push({ key: m.seq, kind: m.scene.kind, scene: m.scene, fade: m.fade });
+      } else if (m.t === 'yt') {
+        if (m.seq === lastSeq.current) return;
+        lastSeq.current = m.seq;
+        push({ key: m.seq, kind: 'yt', ytId: m.id, fade: m.fade });
+      } else if (m.t === 'yctl') {
+        ytFrameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: m.a === 'pause' ? 'pauseVideo' : 'playVideo', args: '' }), 'https://www.youtube.com');
       } else if (m.t === 'cd') {
         setCdCmd((c) => ({ n: c.n + 1, a: m.a, sec: m.sec ?? 0 }));
       } else if (m.t === 'lt') {
@@ -190,6 +198,29 @@ export default function SuKienScreen() {
         }
       }
     };
+    // Nghe trạng thái của video YouTube đang chiếu để báo về cửa sổ điều khiển
+    const onYt = (e: MessageEvent) => {
+      if (e.origin !== 'https://www.youtube.com' || e.source !== ytFrameRef.current?.contentWindow) return;
+      let d: unknown = e.data;
+      if (typeof d === 'string') {
+        try {
+          d = JSON.parse(d);
+        } catch {
+          return;
+        }
+      }
+      const o = d as { event?: string; info?: unknown };
+      if (o?.event === 'onError') {
+        ch.postMessage({ t: 'ystate', playing: false, err: true } satisfies ScreenMsg);
+        return;
+      }
+      let state: number | undefined;
+      if (o?.event === 'onStateChange' && typeof o.info === 'number') state = o.info;
+      else if (o?.event === 'infoDelivery' && o.info && typeof (o.info as { playerState?: number }).playerState === 'number') state = (o.info as { playerState: number }).playerState;
+      if (state === 1 || state === 3) ch.postMessage({ t: 'ystate', playing: true } satisfies ScreenMsg);
+      else if (state === 2 || state === 0 || state === 5) ch.postMessage({ t: 'ystate', playing: false } satisfies ScreenMsg);
+    };
+    window.addEventListener('message', onYt);
     // Báo cho cửa sổ điều khiển biết màn chiếu đã sẵn sàng (để gửi lại hình đang chiếu)
     ch.postMessage({ t: 'hello' } satisfies ScreenMsg);
 
@@ -209,6 +240,7 @@ export default function SuKienScreen() {
     return () => {
       ch.close();
       chRef.current = null;
+      window.removeEventListener('message', onYt);
       document.removeEventListener('fullscreenchange', onFs);
       document.removeEventListener('keydown', onKey);
       urls.forEach((u) => URL.revokeObjectURL(u));
@@ -252,6 +284,19 @@ export default function SuKienScreen() {
               referrerPolicy="strict-origin-when-cross-origin"
               ref={(el) => {
                 if (el && l.key === topKey) window.setTimeout(() => el.focus(), 600); // để bấm phím lật slide được ngay
+              }}
+            />
+          )}
+          {l.kind === 'yt' && l.ytId && (
+            <iframe
+              ref={l.key === topKey ? ytFrameRef : undefined}
+              className="ks-media ks-wheel"
+              src={`https://www.youtube.com/embed/${l.ytId}?autoplay=1&rel=0&playsinline=1&controls=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}
+              title="Video YouTube"
+              allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
+              onLoad={(e) => {
+                if (l.key === topKey) e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube.com');
               }}
             />
           )}

@@ -59,7 +59,10 @@ export type ScreenMsg =
   | { t: 'hello' } // màn chiếu vừa mở
   | { t: 'ping' } // điều khiển hỏi "màn chiếu còn đó không"
   | { t: 'alive' } // màn chiếu trả lời "còn"
-  | { t: 'vstate'; playing: boolean }; // màn chiếu báo video đang chạy hay đang dừng
+  | { t: 'vstate'; playing: boolean } // màn chiếu báo video đang chạy hay đang dừng
+  | { t: 'yt'; id: string; fade: boolean; seq: number } // chiếu video YouTube (id 11 ký tự) lên màn chiếu, tiếng cũng ra màn chiếu
+  | { t: 'yctl'; a: 'play' | 'pause' } // tạm dừng / phát tiếp video YouTube trên màn chiếu
+  | { t: 'ystate'; playing: boolean; err?: boolean }; // màn chiếu báo video YouTube đang chạy / dừng / bị chặn nhúng
 
 const DB_NAME = 'vicedu-sukien-media';
 const STORE = 'files';

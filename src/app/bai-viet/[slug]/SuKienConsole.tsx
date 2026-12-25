@@ -10,9 +10,9 @@ import { formatPastedLine } from '../../vong-quay-may-man/wheel-core';
 
 export type Song = { title: string; url: string };
 
-type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; audioName?: string; media?: MediaRef; scene?: Scene };
+type Row = { id: string; time: string; content: string; owner: string; note: string; music: string; src: string; audioName?: string; ytShow?: boolean; media?: MediaRef; scene?: Scene };
 type SceneLive = { kind: 'scene'; scene: Scene };
-type LiveState = 'logo' | 'black' | MediaRef | SceneLive | null;
+type LiveState = 'logo' | 'black' | 'yt' | MediaRef | SceneLive | null;
 
 // Nhạc lấy từ file trên máy: src có dạng `local:<id file>`; file nằm trong kho IndexedDB cùng ảnh/video
 const LOCAL_PREFIX = 'local:';
@@ -173,6 +173,7 @@ function toEmbed(src: string): Embed | null {
 }
 
 const isYoutube = (src: string) => /youtu\.be\/|youtube\.com\//.test(src);
+const ytIdOf = (src: string) => src.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/)?.[1] ?? '';
 
 function hostOf(u: string): string {
   try {
@@ -207,6 +208,8 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const dataRef = useRef(data);
   dataRef.current = data;
   const [screenOn, setScreenOn] = useState(false);
+  const [ytScreen, setYtScreen] = useState(false); // bài YouTube đang phát ở màn chiếu (không phát ở cửa sổ này)
+  const ytScreenRef = useRef(false);
   const aliveRef = useRef(0);
   const [vPlaying, setVPlaying] = useState(true); // video đang chiếu có đang chạy không
   const [helpOpen, setHelpOpen] = useState(false);
@@ -316,6 +319,15 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   const play = useCallback(
     (src: string, label?: string) => {
       if (!src) return;
+      if (ytScreenRef.current) {
+        // Đang chiếu video YouTube ở màn chiếu mà chuyển sang bài khác: màn chiếu về ảnh nền
+        ytScreenRef.current = false;
+        setYtScreen(false);
+        const lg: ScreenMsg = { t: 'logo', fade: false, seq: ++seqRef.current, bg: bgRef.current };
+        lastMsgRef.current = lg;
+        chRef.current?.postMessage(lg);
+        setLive('logo');
+      }
       const lid = localIdOf(src);
       if (lid && !localUrls.has(lid)) {
         // Nạp file nhạc từ kho trên máy rồi phát
@@ -346,8 +358,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   };
   const embedNow = now ? toEmbed(now.src) : null;
   // YouTube và file mp3 tạm dừng được; Google Drive và link lạ thì không
-  const canPause = !!now && !!embedNow && (embedNow.kind === 'audio' || isYoutube(now.src));
+  const canPause = !!now && ((!!embedNow && (embedNow.kind === 'audio' || isYoutube(now.src))) || ytScreen);
   const togglePause = () => {
+    if (ytScreenRef.current) {
+      chRef.current?.postMessage({ t: 'yctl', a: playing ? 'pause' : 'play' } satisfies ScreenMsg);
+      setPlaying(!playing);
+      return;
+    }
     if (!now || !embedNow) return;
     if (embedNow.kind === 'audio') {
       const a = audRef.current;
@@ -408,6 +425,10 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         setScreenOn(true);
       } else if (m?.t === 'vstate') {
         setVPlaying(m.playing);
+      } else if (m?.t === 'ystate') {
+        if (!ytScreenRef.current) return;
+        setPlaying(m.playing);
+        if (m.err) flash('Video này không chiếu được trên màn chiếu (chủ kênh chặn nhúng hoặc link hỏng). Hãy đổi link khác, hoặc bấm "Chỉ phát tiếng ở laptop".');
       }
     };
     // Hỏi thăm màn chiếu mỗi 2 giây: có trả lời thì "Đã kết nối", im quá 5 giây thì coi như đã đóng
@@ -424,7 +445,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   }, []);
 
   const send = useCallback((m: ScreenMsg) => {
-    if (m.t === 'show' || m.t === 'black' || m.t === 'logo' || m.t === 'scene') lastMsgRef.current = m;
+    if (m.t === 'show' || m.t === 'black' || m.t === 'logo' || m.t === 'scene' || m.t === 'yt') lastMsgRef.current = m;
+    // Màn chiếu chuyển sang hình khác thì video YouTube đang chiếu dừng theo
+    if (ytScreenRef.current && (m.t === 'show' || m.t === 'black' || m.t === 'logo' || m.t === 'scene')) {
+      ytScreenRef.current = false;
+      setYtScreen(false);
+      setNow(null);
+    }
     chRef.current?.postMessage(m);
   }, []);
 
@@ -471,6 +498,36 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
     setLive(kind);
   };
 
+  // Chiếu video YouTube lên màn chiếu (hình + tiếng ra màn chiếu); cửa sổ này không phát tiếng nữa
+  const startYt = (src: string) => {
+    const id = ytIdOf(src);
+    if (!id) return;
+    if (!screenOn) {
+      flash('Chưa mở màn chiếu nên chưa chiếu hình được. Bấm "Mở màn chiếu" rồi thử lại. Tạm thời nhạc phát ở máy này.');
+      play(src);
+      return;
+    }
+    send({ t: 'yt', id, fade, seq: ++seqRef.current });
+    ytScreenRef.current = true;
+    setYtScreen(true);
+    setLive('yt');
+    setNow({ src, label: labelOf(src) });
+    setPlaying(true);
+  };
+  // Nút cứu: đang chiếu hình thì chuyển về chỉ phát tiếng ở máy này (bài phát lại từ đầu)
+  const ytToLocal = () => {
+    const cur = now;
+    if (!cur) return;
+    send({ t: 'logo', fade, seq: ++seqRef.current, bg: bgRef.current });
+    setLive('logo');
+    setNow(cur);
+    setPlaying(true);
+  };
+  const stopNow = () => {
+    if (ytScreenRef.current) showSpecial('logo');
+    setNow(null);
+  };
+
   // ----- Ảnh nền riêng của sự kiện (ảnh từ máy tính hoặc ảnh xuất từ Canva) -----
   const setBgFile = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -502,6 +559,13 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
   // Đưa hình (và nhạc) của một dòng lên màn lớn
   const take = (r: Row | undefined) => {
     if (!r) return;
+    if (r.ytShow && isYoutube(r.src) && ytIdOf(r.src)) {
+      // Dòng karaoke: chiếu video YouTube lên màn chiếu (đang chiếu đúng bài này thì chỉ phát tiếp)
+      if (now?.src === r.src && ytScreenRef.current) {
+        if (!playing) togglePause();
+      } else startYt(r.src);
+      return;
+    }
     if (r.scene) {
       send({ t: 'scene', scene: r.scene, fade, seq: ++seqRef.current });
       setLive({ kind: 'scene', scene: r.scene });
@@ -933,6 +997,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
             return /^[\w-]+$/.test(lid) && have.has(lid) ? sv : ''; // file nhạc thiếu trong gói thì bỏ
           })(),
           audioName: str(r?.audioName, 200) || undefined,
+          ...(r?.ytShow === true ? { ytShow: true } : {}),
           ...(media ? { media } : {}),
           ...(!media && r?.scene ? (() => { const sc = cleanScene(r.scene); return sc ? { scene: sc } : {}; })() : {}),
         };
@@ -1204,7 +1269,9 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
         <h1 className="sk-h1 sk-h1-music">{title}</h1>
 
         <div className="sk-player">
-          {now && embed ? (
+          {now && ytScreen ? (
+            <div className="sk-player-empty">📺 Video đang chiếu trên màn chiếu (hình và tiếng ra màn chiếu). Điều khiển bằng các nút bên dưới.</div>
+          ) : now && embed ? (
             embed.kind === 'audio' ? (
               <audio
                 key={now.src}
@@ -1245,10 +1312,19 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                   {playing ? '⏸ Tạm dừng' : '▶ Phát tiếp'}
                 </button>
               )}
+              {isYoutube(now.src) && (ytScreen ? (
+                <button type="button" className="sk-pp" onClick={ytToLocal}>
+                  🔈 Chỉ phát tiếng ở laptop
+                </button>
+              ) : (
+                <button type="button" className="sk-pp" onClick={() => startYt(now.src)}>
+                  📺 Chiếu hình lên màn chiếu
+                </button>
+              ))}
               <a href={now.src} target="_blank" rel="noopener noreferrer">
                 Mở tab mới
               </a>
-              <button type="button" onClick={() => setNow(null)}>
+              <button type="button" onClick={stopNow}>
                 Dừng hẳn
               </button>
             </span>
@@ -1426,6 +1502,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                               setData((d) => ({ ...d, active: i }));
                               // Bật "chiếu luôn": bấm nút nhạc của dòng cũng đưa hình của dòng lên màn lớn (lần đầu);
                               // các lần sau bấm lại thì tạm dừng/phát tiếp nhạc như cũ
+                              if (r.ytShow && isYoutube(r.src)) {
+                                if (now?.src === r.src && ytScreen) togglePause();
+                                else startYt(r.src);
+                                return;
+                              }
                               const alreadyLive = typeof live === 'object' && live !== null && 'id' in live && live.id === r.media?.id;
                               if (autoTake && (r.scene || (r.media && !alreadyLive))) take(r);
                               else playOrToggle(r.src);
@@ -1445,6 +1526,11 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
                           >
                             Đổi
                           </button>
+                          {isYoutube(r.src) && (
+                            <label className="sk-ytchk" onClick={(e) => e.stopPropagation()} title="Dùng cho bài karaoke: video (hình và lời) lên màn chiếu, tiếng cũng ra màn chiếu">
+                              <input type="checkbox" checked={!!r.ytShow} onChange={(e) => setRow(r.id, { ytShow: e.target.checked ? true : undefined })} /> 📺 Chiếu hình video lên màn chiếu
+                            </label>
+                          )}
                         </>
                       ) : (
                         <button
@@ -1665,6 +1751,7 @@ export default function SuKienConsole({ title, songs }: { title: string; songs: 
               <summary>🎵 Nhạc, ảnh, video, slide</summary>
               <div className="sk-help-body">
                 <p><b>Nhạc.</b> Bấm <b>+ Gắn nhạc</b>, chọn một bài trong danh sách “Nhạc nền sự kiện” bên dưới, hoặc dán link YouTube, Google Drive, link mp3 trên mạng, hoặc bấm <b>Chọn file nhạc từ máy</b> (mp3, wav, m4a...). File nhạc từ máy được lưu trong trình duyệt, chạy được cả khi mất mạng. Bấm nút ▶ của dòng để phát, bấm lại để tạm dừng hoặc phát tiếp. Nhạc từ Google Drive không tạm dừng được.</p>
+                <p><b>Karaoke / video YouTube lên màn chiếu.</b> Dòng nào có link YouTube sẽ hiện ô <b>📺 Chiếu hình video lên màn chiếu</b>. Tích ô này một lần ở bước chuẩn bị, sau đó bấm ▶ (hoặc bấm dòng) là video, cả hình lẫn tiếng, chạy trên màn chiếu để mọi người cùng hát; bảng điều khiển không phát tiếng nữa. Tạm dừng, phát tiếp bằng nút ở khung nhạc. Lỡ quên tích thì bấm <b>📺 Chiếu hình lên màn chiếu</b> ngay trong lúc phát (bài chạy lại từ đầu); muốn về chỉ phát tiếng ở laptop thì bấm <b>🔈 Chỉ phát tiếng ở laptop</b>. Cần có mạng, một số video bị chủ kênh chặn chiếu ở trang khác (khi đó trang báo lỗi, hãy đổi link), và nên thử trước giờ diễn vì YouTube có thể chen quảng cáo.</p>
                 <p><b>Ảnh và video.</b> Bấm <b>+ Ảnh/video/slide</b> hoặc kéo thả file thẳng vào dòng. Mỗi dòng chiếu được một ảnh hoặc một video. Với video, ô chọn cho phép <i>lấy tiếng từ video</i> (nhạc nền sẽ tắt) hoặc <i>lấy nhạc nền</i> (video chiếu không tiếng).</p>
                 <p><b>Vừa khung hay phủ kín.</b> Ô “Hiển thị” cho chọn: <i>vừa khung</i> thấy đủ hình nhưng có thể có viền đen; <i>phủ kín màn</i> lấp đầy TV nhưng có thể bị cắt mép. Video quay dọc trên TV ngang nên dùng “phủ kín” hoặc chấp nhận viền đen hai bên.</p>
                 <p><b>Slide PDF.</b> Xuất bài trình chiếu từ Canva hoặc PowerPoint thành PDF, rồi gắn như một ảnh. Trang tự chuyển mỗi trang thành một hình (có thể mất vài giây nếu nhiều trang). Khi chiếu, bấm <kbd>→</kbd> hoặc <kbd>PageDown</kbd> để sang trang sau, <kbd>←</kbd> hoặc <kbd>PageUp</kbd> để lùi. Bút bấm slide thường dùng được. Giới hạn 150 trang mỗi file.</p>
@@ -2018,6 +2105,7 @@ function Thumb({ item, empty, cdSec, page = 0 }: { item: LiveState; empty: strin
 
   if (item === 'black') return <div className="sk-th-black">Đen màn hình</div>;
   if (item === 'logo') return <div className="sk-th-logo">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.png" alt="" /></div>;
+  if (item === 'yt') return <div className="sk-th-scene"><span>📺</span><b>Video YouTube</b></div>;
   if (!item) return <div className="sk-th-empty">{empty}</div>;
   if (item.kind === 'scene') {
     return item.scene.kind === 'countdown' ? (
@@ -2121,6 +2209,7 @@ const CSS = `
 .sk-more-menu button{border:0;background:#fff;padding:9px 12px;text-align:left;font-size:.88rem;cursor:pointer;color:#334155}
 .sk-more-menu button:hover{background:#eef4ff;color:#155eef}
 .sk-music-btns{display:flex;gap:6px;flex-wrap:wrap;padding:0 6px 2px}
+.sk-ytchk{display:flex;gap:5px;align-items:center;width:100%;font-size:.8rem;color:#334155;cursor:pointer}
 .sk-play{border:0;border-radius:8px;background:#dcfce7;color:#166534;font-weight:600;cursor:pointer;padding:5px 10px;font-size:.85rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sk-play:hover{background:#bbf7d0}
 .sk-mini{border:1px dashed #94a3b8;border-radius:8px;background:#fff;color:#334155;cursor:pointer;padding:4px 9px;font-size:.82rem}
